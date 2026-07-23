@@ -2,129 +2,969 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Video Annotation Tool</title>
-  <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <meta name="description" content="Local-first video annotation tool — draw frame-by-frame annotations on video with zero uploads.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#141414">
+  <meta name="description" content="LineUp 是給衝浪教練使用的本機優先影片分析、逐格標註與團練分類工具。">
+  <!-- 每次上線部署時遞增此版本，已開啟的 LineUp 才能主動提示更新。 -->
+  <meta name="lineup-version" content="2026.07.23.14">
+  <title>LineUp｜衝浪教學影像分析</title>
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.07.23.14">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.07.23.14">
+  <link rel="manifest" href="manifest.webmanifest?v=2026.07.23.14">
+  <link rel="stylesheet" href="style.css?v=2026.07.23.14">
 </head>
 <body>
-
-  <!-- ─── LANDING / DROP ZONE ─── -->
   <section id="landing" class="landing">
-    <div class="landing-inner">
-      <div class="landing-icon">
-        <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="23 7 16 12 23 17 23 7"/>
-          <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
-        </svg>
+    <button
+      id="btnOffline"
+      class="pwa-corner-button tooltip-left"
+      type="button"
+      data-state="checking"
+      data-tooltip="正在檢查離線與更新狀態"
+      aria-label="正在檢查離線與更新狀態"
+      aria-busy="true"
+    >
+      <svg
+        class="pwa-corner-icon"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="square"
+        stroke-linejoin="miter"
+        aria-hidden="true"
+      >
+        <path d="M12 3v11"></path>
+        <path d="m8 10 4 4 4-4"></path>
+        <path d="M5 18v2h14v-2"></path>
+      </svg>
+      <span class="pwa-state-dot" aria-hidden="true"></span>
+      <span id="offlineStatus" class="visually-hidden" role="status" aria-live="polite">正在檢查</span>
+    </button>
+
+    <div class="landing-shell">
+      <header class="landing-brand" aria-label="LineUp">
+        <span class="brand-mark" aria-hidden="true">
+          <span class="brand-mark-line"></span>
+        </span>
+        <h1>LineUp</h1>
+      </header>
+
+      <div class="landing-actions" role="group" aria-label="開始影片分析">
+        <button
+          id="btnOpenSession"
+          class="launch-primary tooltip-bottom"
+          type="button"
+          data-tooltip="整批開啟一個拍攝場次"
+          aria-label="開啟拍攝場次資料夾"
+        >
+          <svg
+            class="launch-icon launch-folder-icon"
+            viewBox="0 0 96 96"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="4"
+            stroke-linecap="square"
+            stroke-linejoin="miter"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path d="M12 29h27l8 9h37v42H12z"></path>
+            <path d="M12 38h72"></path>
+          </svg>
+          <strong>開啟資料夾</strong>
+        </button>
+        <input
+          id="folderInput"
+          type="file"
+          webkitdirectory
+          directory
+          multiple
+          hidden
+          data-tooltip="選擇整個拍攝資料夾"
+          aria-label="選擇場次資料夾"
+        >
+
+        <button
+          id="btnOpenVideo"
+          class="launch-secondary tooltip-bottom"
+          type="button"
+          data-tooltip="開啟一支或多支影片"
+          aria-label="開啟單支或多支影片"
+        >
+          <svg
+            class="launch-icon launch-video-icon"
+            viewBox="0 0 96 96"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="4"
+            stroke-linecap="square"
+            stroke-linejoin="miter"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <rect x="14" y="16" width="68" height="64"></rect>
+            <path d="m41 34 21 14-21 14z"></path>
+          </svg>
+          <strong>開啟影片</strong>
+        </button>
+        <input
+          id="videoInput"
+          type="file"
+          accept="video/*,.mov,.mkv,.avi,.m4v,.webm,.mp4,.mts,.m2ts"
+          multiple
+          hidden
+          data-tooltip="選擇一支或多支影片"
+          aria-label="選擇一支或多支影片"
+        >
       </div>
-      <h1>Video Annotator</h1>
-      <p class="landing-sub">Drop a video file or click to browse.<br>Everything stays on your machine — zero uploads.</p>
-      <label class="file-label" for="videoInput">
-        <span>Choose Video</span>
-        <input type="file" id="videoInput" accept="video/*,.mov,.mkv,.avi,.m4v,.webm,.mp4" hidden>
-      </label>
     </div>
   </section>
 
-  <!-- ─── WORKSPACE ─── -->
   <main id="workspace" class="workspace hidden">
-
-    <!-- TOP BAR -->
     <header class="topbar">
       <div class="topbar-left">
-        <div id="tabBar" class="tab-bar">
-          <!-- JS renders tab items here -->
-        </div>
-        <button id="btnAddVideo" class="icon-btn" title="Add another video">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <button
+          id="btnSession"
+          class="topbar-button session-button tooltip-bottom"
+          type="button"
+          data-tooltip="開啟場次影片清單"
+          aria-label="開啟場次影片清單"
+          aria-expanded="false"
+          aria-controls="sessionPanel"
+        >
+          <span class="topbar-button-mark" aria-hidden="true"></span>
+          <span>場次</span>
         </button>
-        <input type="file" id="addVideoInput" accept="video/*,.mov,.mkv,.avi,.m4v,.webm,.mp4" hidden>
       </div>
+
+      <div class="clip-identity" aria-live="polite">
+        <strong id="activeFileName">尚未開啟影片</strong>
+        <span id="videoMeta">—</span>
+      </div>
+
       <div class="topbar-right">
-        <button id="btnImport" class="text-btn">Import JSON</button>
-        <button id="btnExport" class="text-btn accent">Export JSON</button>
-        <input type="file" id="importInput" accept=".json" hidden>
+        <label
+          class="fps-control tooltip-bottom"
+          data-tooltip="選擇影片幀率"
+          aria-label="影片幀率"
+        >
+          <span>FPS</span>
+          <select id="fpsIndicator" aria-label="影片幀率">
+            <option value="auto">自動</option>
+            <option value="24">24</option>
+            <option value="25">25</option>
+            <option value="30">30</option>
+            <option value="50">50</option>
+            <option value="60">60</option>
+            <option value="120">120</option>
+            <option value="240">240</option>
+          </select>
+        </label>
+
+        <button
+          id="btnSnapshot"
+          class="topbar-button tooltip-bottom"
+          type="button"
+          data-tooltip="儲存目前畫面"
+          aria-label="儲存目前畫面快照"
+        >快照</button>
+        <button
+          id="btnImport"
+          class="topbar-button utility-icon-button tooltip-bottom"
+          type="button"
+          data-tooltip="匯入標註資料"
+          aria-label="匯入標註資料"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="M12 3v12"></path>
+            <path d="m7 10 5 5 5-5"></path>
+            <path d="M5 20h14"></path>
+          </svg>
+        </button>
+        <button
+          id="btnExport"
+          class="topbar-button utility-icon-button tooltip-bottom"
+          type="button"
+          data-tooltip="匯出標註資料"
+          aria-label="匯出標註資料"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="M12 21V9"></path>
+            <path d="m7 14 5-5 5 5"></path>
+            <path d="M5 4h14"></path>
+          </svg>
+        </button>
+        <input
+          id="importInput"
+          type="file"
+          accept=".json,application/json"
+          hidden
+          data-tooltip="選擇標註資料"
+          aria-label="選擇標註 JSON 檔案"
+        >
+
+        <button
+          id="btnPresentation"
+          class="topbar-button attention-button tooltip-bottom"
+          type="button"
+          data-tooltip="切換教室簡報模式"
+          aria-label="切換教室簡報模式"
+          aria-pressed="false"
+        >簡報</button>
       </div>
     </header>
 
-    <!-- VIDEO + CANVAS CONTAINER -->
-    <div class="stage-wrapper" id="stageWrapper">
-      <!-- Drop overlay for adding new tab -->
-      <div id="dropOverlay" class="drop-overlay hidden">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        <span>Drop to add new tab</span>
-      </div>
-      <div id="stage" class="stage">
-        <video id="video" preload="auto" playsinline></video>
-        <div id="canvasContainer"></div>
+    <div class="workspace-core">
+      <div id="stageWrapper" class="stage-wrapper">
+        <div id="dropOverlay" class="drop-overlay hidden" aria-hidden="true">
+          <span class="drop-cross" aria-hidden="true"></span>
+          <strong>放開以加入影片</strong>
+          <small>影片只會在這台裝置處理</small>
+        </div>
 
-        <!-- DRAWING INDICATOR -->
-        <div id="drawIndicator" class="draw-indicator hidden">
-          <span class="draw-dot"></span> Draw Mode
+        <div id="stage" class="stage">
+          <video id="video" preload="auto" playsinline></video>
+          <div id="canvasContainer"></div>
+
+          <div id="drawIndicator" class="draw-indicator hidden">
+            <span class="status-pip status-pip-orange" aria-hidden="true"></span>
+            <span>標註模式</span>
+            <strong id="currentToolLabel">逐格</strong>
+          </div>
+
+          <div class="stage-badges" aria-live="polite">
+            <span id="loopBadge" class="stage-badge hidden">A–B 循環</span>
+            <span id="waveDraftBadge" class="stage-badge attention hidden">浪段標記中</span>
+            <span id="frameScrubBadge" class="stage-badge attention hidden">0 格</span>
+          </div>
         </div>
       </div>
-    </div>
 
-    <!-- CONTROLS -->
-    <div class="controls">
-      <!-- LEFT: PLAYBACK -->
-      <div class="ctrl-group">
-        <button id="btnPrevFrame" class="icon-btn" title="Previous frame (←)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="19 20 9 12 19 4"/><line x1="5" y1="4" x2="5" y2="20"/></svg>
-        </button>
-        <button id="btnPlay" class="play-btn" title="Play / Pause (Space)">
-          <svg id="iconPlay" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-          <svg id="iconPause" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" class="hidden"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-        </button>
-        <button id="btnNextFrame" class="icon-btn" title="Next frame (→)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="5 4 15 12 5 20"/><line x1="19" y1="4" x2="19" y2="20"/></svg>
-        </button>
-      </div>
+      <aside id="toolRail" class="tool-rail" aria-label="分析工具">
+        <section class="tool-section tool-primary">
+          <header class="rail-heading">
+            <span>分析工具</span>
+            <small>TOOLS</small>
+          </header>
 
-      <!-- CENTER: TIMELINE -->
-      <div class="ctrl-timeline">
-        <span id="timeCurrent" class="timecode">00:00.0</span>
-        <div class="timeline-wrapper">
-          <div id="timelineMarkers" class="timeline-markers"></div>
-          <input type="range" id="timeline" class="timeline" min="0" max="100" step="0.01" value="0">
+          <div class="tool-stack" role="toolbar" aria-label="標註工具">
+            <button
+              class="tool-button tool-button-primary active tooltip-left"
+              type="button"
+              data-tool="scrub"
+              data-tooltip="按住畫面左右逐格"
+              aria-label="逐格瀏覽模式，按住畫面向左右滑動"
+              aria-pressed="true"
+            >
+              <span class="tool-code" aria-hidden="true">↔</span>
+              <span>逐格</span>
+            </button>
+            <button
+              class="tool-button tool-button-primary tooltip-left"
+              type="button"
+              data-tool="brush"
+              data-tooltip="自由筆刷（B）"
+              aria-label="自由筆刷，快捷鍵 B"
+              aria-pressed="false"
+            >
+              <span class="tool-code" aria-hidden="true">BR</span>
+              <span>筆刷</span>
+            </button>
+            <button
+              class="tool-button tool-button-secondary tooltip-left"
+              type="button"
+              data-tool="line"
+              data-tooltip="畫直線（L）"
+              aria-label="畫直線，快捷鍵 L"
+              aria-pressed="false"
+            >
+              <span class="tool-code" aria-hidden="true">LN</span>
+              <span>線</span>
+            </button>
+            <button
+              class="tool-button tool-button-secondary tooltip-left"
+              type="button"
+              data-tool="arrow"
+              data-tooltip="畫方向箭頭（A）"
+              aria-label="畫方向箭頭，快捷鍵 A"
+              aria-pressed="false"
+            >
+              <span class="tool-code" aria-hidden="true">AR</span>
+              <span>箭</span>
+            </button>
+            <button
+              class="tool-button tool-button-secondary tooltip-left"
+              type="button"
+              data-tool="angle"
+              data-tooltip="三點量角（K）"
+              aria-label="三點量角器，快捷鍵 K"
+              aria-pressed="false"
+            >
+              <span class="tool-code" aria-hidden="true">°</span>
+              <span>角</span>
+            </button>
+            <button
+              class="tool-button tool-button-secondary tooltip-left"
+              type="button"
+              data-tool="guide-h"
+              data-tooltip="加入水平參考線（H）"
+              aria-label="加入水平參考線，快捷鍵 H"
+              aria-pressed="false"
+            >
+              <span class="tool-code" aria-hidden="true">H</span>
+              <span>平</span>
+            </button>
+            <button
+              class="tool-button tool-button-secondary tooltip-left"
+              type="button"
+              data-tool="guide-v"
+              data-tooltip="加入垂直參考線（V）"
+              aria-label="加入垂直參考線，快捷鍵 V"
+              aria-pressed="false"
+            >
+              <span class="tool-code" aria-hidden="true">V</span>
+              <span>垂</span>
+            </button>
+          </div>
+
+          <div id="colorPalette" class="color-palette" role="toolbar" aria-label="標註顏色">
+            <button
+              class="color-swatch tooltip-left"
+              type="button"
+              data-color="#FAFF00"
+              style="--sw:#FAFF00"
+              data-tooltip="黃色筆刷"
+              aria-label="選擇黃色筆刷"
+              aria-pressed="false"
+            ></button>
+            <button
+              class="color-swatch active tooltip-left"
+              type="button"
+              data-color="#FF3B3B"
+              style="--sw:#FF3B3B"
+              data-tooltip="紅色筆刷"
+              aria-label="選擇紅色筆刷"
+              aria-pressed="true"
+            ></button>
+            <button
+              class="color-swatch tooltip-left"
+              type="button"
+              data-color="#00E676"
+              style="--sw:#00E676"
+              data-tooltip="綠色筆刷"
+              aria-label="選擇綠色筆刷"
+              aria-pressed="false"
+            ></button>
+            <button
+              class="color-swatch tooltip-left"
+              type="button"
+              data-color="#40C4FF"
+              style="--sw:#40C4FF"
+              data-tooltip="青色筆刷"
+              aria-label="選擇青色筆刷"
+              aria-pressed="false"
+            ></button>
+            <button
+              class="color-swatch tooltip-left"
+              type="button"
+              data-color="#FFFFFF"
+              style="--sw:#FFFFFF"
+              data-tooltip="白色筆刷"
+              aria-label="選擇白色筆刷"
+              aria-pressed="false"
+            ></button>
+          </div>
+
+          <div class="rail-actions">
+            <button
+              id="btnUndo"
+              class="rail-button tooltip-left"
+              type="button"
+              data-tooltip="復原上一筆（Ctrl Z）"
+              aria-label="復原上一筆標註，快捷鍵 Ctrl Z"
+            >復原</button>
+            <button
+              id="btnClearFrame"
+              class="rail-button danger tooltip-left"
+              type="button"
+              data-tooltip="清除此格標註"
+              aria-label="清除目前畫格的全部標註"
+            >清除此格</button>
+          </div>
+        </section>
+
+        <div class="rail-detail">
+          <section class="tool-section wave-panel">
+            <header class="rail-subheading">
+              <span>浪段</span>
+              <span id="waveCount" class="count-chip">0</span>
+            </header>
+            <button
+              id="btnAddWave"
+              class="panel-action attention tooltip-left"
+              type="button"
+              data-tooltip="開始或完成浪段（M）"
+              aria-label="開始或完成浪段標記，快捷鍵 M"
+            >標記浪段</button>
+            <div id="waveList" class="wave-list" role="list">
+              <p class="empty-state compact">尚未標記浪段</p>
+            </div>
+          </section>
+
+          <section class="tool-section roster-panel">
+            <header class="rail-subheading">
+              <span>學員標記</span>
+              <small>1–8</small>
+            </header>
+            <div id="rosterList" class="roster-list" role="group" aria-label="學員標記">
+              <!-- app.js renders roster rows here -->
+            </div>
+            <div class="triage-actions">
+              <button
+                id="btnReject"
+                class="rail-button reject tooltip-left"
+                type="button"
+                data-tooltip="標為淘汰（X）"
+                aria-label="將目前影片標為淘汰，快捷鍵 X"
+                aria-pressed="false"
+              >淘汰 <kbd>X</kbd></button>
+              <button
+                id="btnStar"
+                class="rail-button star tooltip-left"
+                type="button"
+                data-tooltip="標記重點片段（S）"
+                aria-label="將目前影片標記為重點，快捷鍵 S"
+                aria-pressed="false"
+              >重點 <kbd>S</kbd></button>
+            </div>
+          </section>
         </div>
-        <span id="timeDuration" class="timecode">00:00.0</span>
-      </div>
+      </aside>
 
-      <!-- RIGHT: DRAW TOOLS -->
-      <div class="ctrl-group draw-tools">
-        <div class="color-palette" id="colorPalette">
-          <button class="color-swatch" data-color="#FAFF00" style="--sw:#FAFF00" title="Yellow"></button>
-          <button class="color-swatch active" data-color="#FF3B3B" style="--sw:#FF3B3B" title="Red"></button>
-          <button class="color-swatch" data-color="#00E676" style="--sw:#00E676" title="Green"></button>
-          <button class="color-swatch" data-color="#40C4FF" style="--sw:#40C4FF" title="Cyan"></button>
-          <button class="color-swatch" data-color="#FFFFFF" style="--sw:#FFFFFF" title="White"></button>
+      <aside id="sessionPanel" class="session-panel hidden" aria-label="場次影片">
+        <header class="session-panel-header">
+          <div>
+            <p class="eyebrow">PLAYLIST</p>
+            <h2>影片</h2>
+          </div>
+          <div class="session-panel-actions">
+            <button
+              id="btnAddVideo"
+              class="icon-button tooltip-bottom"
+              type="button"
+              data-tooltip="加入影片"
+              aria-label="加入影片"
+            >
+              <span aria-hidden="true">＋</span>
+            </button>
+            <input
+              id="addVideoInput"
+              type="file"
+              accept="video/*,.mov,.mkv,.avi,.m4v,.webm,.mp4,.mts,.m2ts"
+              multiple
+              hidden
+              data-tooltip="選擇要加入的影片"
+              aria-label="選擇要加入的影片"
+            >
+            <button
+              id="btnCloseSession"
+              class="text-button tooltip-left"
+              type="button"
+              data-tooltip="關閉影片清單"
+              aria-label="關閉影片清單"
+            >關閉</button>
+          </div>
+        </header>
+        <div id="sessionSummary" class="session-summary" aria-live="polite">尚未載入場次</div>
+        <div id="sessionList" class="session-list" role="list">
+          <p class="empty-state">加入影片後會依拍攝時間排列在這裡。</p>
         </div>
-        <button id="btnUndo" class="icon-btn" title="Undo last stroke (Ctrl+Z)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
-        </button>
-        <button id="btnClearFrame" class="icon-btn" title="Clear this frame's annotations">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        </button>
+        <footer class="session-panel-footer">
+          <button
+            id="btnOrganize"
+            class="organize-launch-button tooltip-top"
+            type="button"
+            data-tooltip="依學員標記整理影片"
+            aria-label="整理已分類的影片"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="square"
+              stroke-linejoin="miter"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M3 7h7l2 2h9v10H3z"></path>
+              <path d="M8 13h8"></path>
+              <path d="m13 10 3 3-3 3"></path>
+            </svg>
+            <span>整理影片</span>
+          </button>
+          <button
+            id="btnExportCsv"
+            class="session-footer-icon tooltip-top"
+            type="button"
+            data-tooltip="匯出場次分類清單"
+            aria-label="匯出場次分類 CSV 清單"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="square"
+              stroke-linejoin="miter"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M6 3h9l3 3v15H6z"></path>
+              <path d="M15 3v4h4"></path>
+              <path d="M9 11h6M9 15h6"></path>
+            </svg>
+          </button>
+        </footer>
+      </aside>
+    </div>
+
+    <footer class="control-deck">
+      <div class="transport-row">
+        <div class="transport-main" role="group" aria-label="影片播放">
+          <button
+            id="btnBackTen"
+            class="transport-button tooltip-top"
+            type="button"
+            data-tooltip="後退十格（Shift ←）"
+            aria-label="後退十格，快捷鍵 Shift 加向左鍵"
+          ><span aria-hidden="true">−10</span><small>格</small></button>
+          <button
+            id="btnPrevFrame"
+            class="transport-button frame-button tooltip-top"
+            type="button"
+            data-tooltip="逐格後退一格（←）"
+            aria-label="逐格後退一格，快捷鍵向左鍵"
+          ><span aria-hidden="true">|◀</span></button>
+          <button
+            id="btnPlay"
+            class="play-button tooltip-top"
+            type="button"
+            data-tooltip="播放或暫停（空白鍵）"
+            aria-label="播放或暫停，快捷鍵空白鍵"
+            aria-pressed="false"
+          >
+            <span id="iconPlay" aria-hidden="true">▶</span>
+            <span id="iconPause" class="hidden" aria-hidden="true">Ⅱ</span>
+          </button>
+          <button
+            id="btnNextFrame"
+            class="transport-button frame-button tooltip-top"
+            type="button"
+            data-tooltip="逐格前進一格（→）"
+            aria-label="逐格前進一格，快捷鍵向右鍵"
+          ><span aria-hidden="true">▶|</span></button>
+          <button
+            id="btnForwardTen"
+            class="transport-button tooltip-top"
+            type="button"
+            data-tooltip="前進十格（Shift →）"
+            aria-label="前進十格，快捷鍵 Shift 加向右鍵"
+          ><span aria-hidden="true">+10</span><small>格</small></button>
+          <button
+            id="btnVolume"
+            class="transport-button volume-button tooltip-top"
+            type="button"
+            data-level="high"
+            data-tooltip="全局音量：100%"
+            aria-label="調整全局影片音量，目前 100%"
+            aria-expanded="false"
+            aria-controls="volumePopover"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+              <path d="M4 10h4l5-4v12l-5-4H4z"></path>
+              <path class="volume-wave volume-wave-low" d="M16 9.5c1.4 1.3 1.4 3.7 0 5"></path>
+              <path class="volume-wave volume-wave-high" d="M19 7c3 2.7 3 7.3 0 10"></path>
+              <path class="volume-wave volume-wave-mute" d="m16.5 9 4.5 6m0-6-4.5 6"></path>
+            </svg>
+          </button>
+        </div>
+
+        <div id="speedGroup" class="speed-group" role="group" aria-label="播放速度">
+          <span class="control-label">速度</span>
+          <button
+            type="button"
+            data-speed="0.1"
+            class="speed-button tooltip-top"
+            data-tooltip="以 0.1 倍播放"
+            aria-label="播放速度 0.1 倍"
+            aria-pressed="false"
+          >0.1×</button>
+          <button
+            type="button"
+            data-speed="0.25"
+            class="speed-button tooltip-top"
+            data-tooltip="以 0.25 倍播放"
+            aria-label="播放速度 0.25 倍"
+            aria-pressed="false"
+          >0.25×</button>
+          <button
+            type="button"
+            data-speed="0.5"
+            class="speed-button tooltip-top"
+            data-tooltip="以 0.5 倍播放"
+            aria-label="播放速度 0.5 倍"
+            aria-pressed="false"
+          >0.5×</button>
+          <button
+            type="button"
+            data-speed="1"
+            class="speed-button active tooltip-top"
+            data-tooltip="以原速播放"
+            aria-label="播放速度 1 倍原速"
+            aria-pressed="true"
+          >1×</button>
+          <button
+            type="button"
+            data-speed="2"
+            class="speed-button tooltip-top"
+            data-tooltip="以 2 倍播放"
+            aria-label="播放速度 2 倍"
+            aria-pressed="false"
+          >2×</button>
+        </div>
+
+        <div class="loop-controls" role="group" aria-label="A B 循環">
+          <span class="control-label">循環</span>
+          <button
+            id="btnSetIn"
+            class="loop-button tooltip-top"
+            type="button"
+            data-tooltip="設定循環起點（I）"
+            aria-label="設定 A B 循環起點，快捷鍵 I"
+          >I <span id="abInLabel">--:--.-</span></button>
+          <button
+            id="btnSetOut"
+            class="loop-button tooltip-top"
+            type="button"
+            data-tooltip="設定循環終點（O）"
+            aria-label="設定 A B 循環終點，快捷鍵 O"
+          >O <span id="abOutLabel">--:--.-</span></button>
+          <button
+            id="btnToggleLoop"
+            class="loop-button attention tooltip-top"
+            type="button"
+            data-tooltip="開關 A B 循環"
+            aria-label="開啟或關閉 A B 循環"
+            aria-pressed="false"
+          >A–B</button>
+          <button
+            id="btnClearLoop"
+            class="loop-button tooltip-top"
+            type="button"
+            data-tooltip="清除循環區間"
+            aria-label="清除 A B 循環區間"
+          >清除</button>
+        </div>
       </div>
+
+      <div class="timeline-row">
+        <div class="time-block time-block-current">
+          <span id="timeCurrent" class="timecode">00:00.0</span>
+          <span id="frameNumber" class="frame-number">F 000000</span>
+        </div>
+
+        <div class="timeline-shell">
+          <div id="waveTimeline" class="wave-timeline" aria-hidden="true"></div>
+          <div id="loopRange" class="loop-range hidden" aria-hidden="true"></div>
+          <div id="timelineMarkers" class="timeline-markers" aria-hidden="true"></div>
+          <input
+            id="timeline"
+            class="timeline"
+            type="range"
+            min="0"
+            max="100"
+            step="0.01"
+            value="0"
+            data-tooltip="拖動影片時間軸"
+            aria-label="影片時間軸"
+          >
+        </div>
+
+        <div class="time-block time-block-duration">
+          <span id="timeDuration" class="timecode">00:00.0</span>
+          <span class="frame-number">總長</span>
+        </div>
+      </div>
+
+      <div class="status-bar">
+        <span id="annotationCount">0 筆標註</span>
+        <span id="frameAnnotationHint" class="attention-text hidden">此格有標註</span>
+        <span id="autosaveStatus" class="save-status">
+          <span class="status-pip status-pip-green" aria-hidden="true"></span>
+          已自動儲存
+        </span>
+        <span id="currentAssignment">未標記學員</span>
+      </div>
+    </footer>
+
+    <div
+      id="volumePopover"
+      class="volume-popover hidden"
+      popover="manual"
+      role="group"
+      aria-label="全局音量設定"
+    >
+      <button
+        id="btnMute"
+        class="volume-mute-button"
+        type="button"
+        aria-label="將所有影片靜音"
+        aria-pressed="false"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+          <path d="M4 10h4l5-4v12l-5-4H4z"></path>
+          <path class="mute-slash" d="M17 9l4 6m0-6-4 6"></path>
+        </svg>
+      </button>
+      <input
+        id="volumeSlider"
+        class="volume-slider"
+        type="range"
+        min="0"
+        max="100"
+        step="1"
+        value="100"
+        aria-label="全局影片音量"
+        aria-valuetext="100%"
+      >
+      <output id="volumeValue" class="volume-value" for="volumeSlider" aria-hidden="true">100%</output>
     </div>
 
-    <!-- ANNOTATION COUNTER -->
-    <div class="status-bar">
-      <span id="annotationCount">0 annotations</span>
-      <span id="frameAnnotationHint" class="hidden">● This frame has annotations</span>
-      <span id="fpsIndicator" class="fps-indicator"></span>
-    </div>
+    <dialog
+      id="organizeDialog"
+      class="organize-dialog"
+      aria-labelledby="organizeDialogTitle"
+    >
+      <div class="organize-dialog-shell">
+        <header class="organize-dialog-header">
+          <div>
+            <p class="eyebrow">ORGANIZE</p>
+            <h2 id="organizeDialogTitle">整理影片</h2>
+          </div>
+          <button
+            id="btnCloseOrganize"
+            class="organize-dialog-close tooltip-left"
+            type="button"
+            data-tooltip="關閉"
+            aria-label="關閉整理影片視窗"
+          >
+            <span aria-hidden="true">×</span>
+          </button>
+        </header>
 
+        <div class="organize-dialog-body">
+          <section class="organize-counts" aria-label="分類總覽">
+            <div class="organize-count">
+              <strong id="organizeClassifiedCount">0</strong>
+              <span>可整理</span>
+            </div>
+            <div class="organize-count organize-count-rejected">
+              <strong id="organizeRejectedCount">0</strong>
+              <span>其中淘汰</span>
+            </div>
+            <div class="organize-count organize-count-unassigned">
+              <strong id="organizeUnassignedCount">0</strong>
+              <span>未標記</span>
+            </div>
+          </section>
+
+          <div id="organizeUnassignedNotice" class="organize-notice hidden">
+            <span>未標記影片會留在原處</span>
+            <button id="btnReviewUnassigned" type="button">回去補看</button>
+          </div>
+
+          <fieldset class="organize-fieldset">
+            <legend class="visually-hidden">選擇整理輸出方式</legend>
+            <div class="organize-mode-grid">
+              <label class="organize-choice-card">
+                <input
+                  id="organizeModeFolder"
+                  type="radio"
+                  name="organizeMode"
+                  value="folder"
+                  checked
+                >
+                <span class="organize-choice-content">
+                  <svg
+                    viewBox="0 0 48 48"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="square"
+                    stroke-linejoin="miter"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path d="M5 15h15l4 5h19v22H5z"></path>
+                    <path d="M9 29h9M24 29h7M36 29h7"></path>
+                  </svg>
+                  <span>
+                    <strong>分資料夾</strong>
+                    <small>學員 A／學員 B／淘汰</small>
+                  </span>
+                </span>
+              </label>
+
+              <label class="organize-choice-card">
+                <input
+                  id="organizeModeRename"
+                  type="radio"
+                  name="organizeMode"
+                  value="rename"
+                >
+                <span class="organize-choice-content">
+                  <svg
+                    viewBox="0 0 48 48"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="square"
+                    stroke-linejoin="miter"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path d="M7 38h9L39 15l-9-9L7 29z"></path>
+                    <path d="m25 11 9 9M7 29l9 9"></path>
+                  </svg>
+                  <span>
+                    <strong>改名副本</strong>
+                    <small>新資料夾／學員A_原檔名.mp4</small>
+                  </span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset id="organizeActionGroup" class="organize-fieldset organize-action-group">
+            <legend>整理方式</legend>
+            <div class="organize-action-grid">
+              <label class="organize-action-choice">
+                <input
+                  id="organizeActionCopy"
+                  type="radio"
+                  name="organizeAction"
+                  value="copy"
+                  checked
+                >
+                <span>
+                  <strong>複製</strong>
+                  <small>保留原檔</small>
+                </span>
+              </label>
+              <label class="organize-action-choice">
+                <input
+                  id="organizeActionMove"
+                  type="radio"
+                  name="organizeAction"
+                  value="move"
+                >
+                <span>
+                  <strong>移動</strong>
+                  <small>搬離原位置</small>
+                </span>
+              </label>
+            </div>
+            <p id="organizeMoveNote" class="organize-move-note hidden">
+              原資料夾中的影片會被搬走；淘汰片會移到「淘汰」資料夾。
+            </p>
+          </fieldset>
+
+          <section
+            id="organizeAccess"
+            class="organize-access hidden"
+            role="group"
+            aria-labelledby="organizeAccessLabel"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="square"
+              stroke-linejoin="miter"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M3 6h7l2 2h9v10H3z"></path>
+              <path d="M3 10h18"></path>
+            </svg>
+            <div class="organize-access-copy">
+              <strong id="organizeAccessLabel">儲存位置</strong>
+              <p id="organizeAccessText" role="status" aria-live="polite">
+                尚未選擇位置。可選桌面、其他硬碟或任一資料夾。
+              </p>
+            </div>
+            <div class="organize-access-actions">
+              <button id="btnGrantOrganizeAccess" type="button">選擇輸出位置</button>
+              <button id="btnGrantOrganizeSourceAccess" class="hidden" type="button">
+                核對原資料夾
+              </button>
+            </div>
+          </section>
+
+          <div id="organizePreview" class="organize-preview" aria-live="polite">
+            <span>結果預覽</span>
+            <code>學員A／原檔名.mp4</code>
+          </div>
+
+          <p id="organizeReady" class="organize-ready" role="status" aria-live="polite">
+            <span class="status-pip status-pip-green" aria-hidden="true"></span>
+            <span id="organizeReadyText">原檔會保留</span>
+          </p>
+
+          <section
+            id="organizeProgressPanel"
+            class="organize-progress-panel hidden"
+            aria-live="polite"
+          >
+            <div class="organize-progress-heading">
+              <strong id="organizeProgressTitle">正在整理影片</strong>
+              <span id="organizeProgressPercent">0%</span>
+            </div>
+            <progress
+              id="organizeProgress"
+              max="100"
+              value="0"
+              aria-labelledby="organizeProgressTitle"
+              aria-describedby="organizeProgressDetail"
+            >0%</progress>
+            <p id="organizeProgressDetail">準備中</p>
+          </section>
+        </div>
+
+        <footer class="organize-dialog-footer">
+          <button id="btnCancelOrganize" class="organize-cancel-button" type="button">
+            取消
+          </button>
+          <button
+            id="btnStartOrganize"
+            class="organize-start-button"
+            type="button"
+            aria-describedby="organizeAccessText organizeReadyText"
+          >
+            開始整理
+          </button>
+        </footer>
+      </div>
+    </dialog>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </main>
 
-  <!-- SCRIPTS -->
-  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
-  <script src="app.js"></script>
-  <script src="sketch.js"></script>
+  <script src="vendor/p5.min.js?v=2026.07.23.14"></script>
+  <script src="app.js?v=2026.07.23.14"></script>
+  <script src="sketch.js?v=2026.07.23.14"></script>
 </body>
 </html>

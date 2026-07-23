@@ -1,197 +1,139 @@
-# 🎬 Video Annotation Tool
+# LineUp
 
-> **Language:** [English](#-features) ｜ [繁體中文](#-功能特色)
+給衝浪教練使用的本機優先影片分析工具。影片只在瀏覽器內處理，不上傳；介面以教室投影、iPad 橫持與團練快速過片為主要情境。
 
-A local-first, privacy-focused video annotation tool that runs entirely in your browser. Draw frame-by-frame annotations on videos with zero uploads — everything stays on your machine.
+本專案由 [`zzzhilu/VideoAnnotationTool`](https://github.com/zzzhilu/VideoAnnotationTool) 漸進改造，保留原有的多影片分頁、滑動窗口記憶體管理、逐格標註與 Apple Pencil Pointer Events 管線。
 
-🔗 **Live Demo:** [https://zzzhilu.github.io/VideoAnnotationTool/](https://zzzhilu.github.io/VideoAnnotationTool/)
+## 目前可用
 
----
+### 播放與分析
 
-## ✨ Features
+- 單格與十格前後移動
+- 在逐格模式下，滑鼠左鍵單擊影片可切換播放／暫停；水平拖曳仍用於逐格瀏覽
+- `↑ / ↓` 或影片畫面上的滑鼠滾輪切換上一支／下一支
+- `0.1× / 0.25× / 0.5× / 1× / 2×` 播放速度
+- 手動 FPS 覆寫（24–240fps），避免特殊慢動作素材被錯判
+- `I / O` 設定 A–B 循環
+- `M` 標記浪段，浪段可跳轉或直接循環
+- 教室簡報模式
 
-### Core
-- **Frame-by-frame drawing** — Pause at any frame and draw annotations directly on the video
-- **Multi-color palette** — Yellow, Red, Green, Cyan, White with one-click switching
-- **Undo & Clear** — Undo last stroke or clear all annotations on the current frame
-- **Timeline markers** — Small visual ticks on the timeline show which frames have annotations
-- **Keyboard shortcuts** — Space (play/pause), Arrow keys (frame step), Ctrl+Z (undo)
+### 標註工具
 
-### Multi-Video Tab System
-- **Tabbed interface** — Open multiple videos simultaneously, each in its own tab
-- **Drag-and-drop** — Drop videos onto the landing page or workspace to open new tabs
-- **State preservation** — Playback position and annotations are saved when switching tabs
-- **Sliding-window memory** — Only the active tab ±1 neighbor keeps its video blob in memory; distant tabs are released and rebuilt on demand
+- 自由筆刷
+- 直線與箭頭
+- 三點式角度規，直接顯示角度
+- 水平／垂直參考線
+- 目前影格與標註合成 PNG 快照
+- 無輸入時 p5 畫布停止重繪，將資源留給影片解碼
 
-### Export / Import
-- **JSON export** — Save all annotations (single or multi-tab) as a portable JSON file
-- **v1 compatibility** — Import legacy single-video annotation files
-- **v2 multi-tab format** — Export/import annotations for all open tabs at once
+### 場次與團練
 
-### Expanded Format Support
-- **Wide container support** — MP4, MOV, MKV, AVI, WebM, M4V, OGV, TS, FLV, and more
-- **FPS auto-detection** — Automatically detects native video framerate (24/25/30/50/60fps) for accurate frame stepping
-- **Codec error handling** — Clear error messages when an unsupported codec (e.g. H.265/HEVC) is detected, with re-encoding tips
+- 一次開啟整個資料夾或多支影片
+- 最多 128 支影片；只保留目前影片前後各一支的 object URL
+- 八名預設學員，數字鍵 `1–8` 快速複選
+- `X` 淘汰、`S` 重點、`G` 回到第一支未看影片
+- 累計實際播放滿兩秒才標為「已看」
+- 「整理影片」會依學員建立資料夾，淘汰片集中到 `淘汰`
+- 複製或建立改名副本前必須另選輸出位置，可選桌面或其他硬碟；來源場次只讀且不會被寫入
+- 只有選擇「移動」時才要求修改原資料夾，並維持先複製、核對內容指紋、再移除原片
+- 輸出根資料夾使用本機時間命名，例如 `2026-07-23_LineUp分類_20-32`；同分鐘重複整理時加上 `(2)`、`(3)`
+- 可選擇保留原檔的複製模式；移動模式會核對來源／副本內容指紋，再以檔案 handle 移除原檔
+- 改名副本可輸出 `學員名_原檔名.mp4`；多人影片會各建立一份
+- 未標記影片維持原處，同名檔自動加上 `(2)`、`(3)`，不覆寫既有內容
+- CSV 與 JSON 保留作為備份／進階交接格式
 
-### iPad / Apple Pencil Support
-- **Pointer Events** — Full support for stylus input with palm rejection
-- **High sample rate** — Uses `getCoalescedEvents()` for smooth Apple Pencil curves
-- **Touch-safe** — Only the canvas intercepts touch; timeline and buttons remain fully interactive
+### 本機資料與離線
 
----
+- 以「檔名 + 大小 + 修改時間」識別影片
+- 標註、浪段、播放位置、學員分類與已看狀態即時寫入 IndexedDB
+- 全局音量與靜音偏好保存在本機，切換影片與重新開啟後保持一致
+- v3 JSON 備份；仍可匯入既有 v1 / v2 標註
+- 首頁右上角 SVG 按鈕可準備離線檔案、安裝 PWA，以及檢查／套用線上新版；進入影片後自動隱藏
+- 綠點代表離線版已就緒，橘點代表正在處理或有新版本，紅點代表目前不可用
+- p5.js 已放入 `vendor/` 自家託管，不依賴 CDN
 
-## 🚀 Getting Started
+### 上線版本更新
 
-### Online
-Visit the [live demo](https://zzzhilu.github.io/VideoAnnotationTool/) — no installation needed.
+每次部署前，請遞增 `index.html` 內的：
 
-### Local Development
+```html
+<meta name="lineup-version" content="2026.07.23.14">
+```
+
+同一次發布也要將 `sw.js` 的 `BUILD_VERSION`，以及 HTML／manifest 內的 `?v=` 資源版本改成相同值。建議使用日期加流水號或 Git commit，例如 `2026.07.23.14`。已開啟的舊版會在回到視窗、恢復連線、每 30 分鐘或按下首頁右上角圖示時檢查此版本；新版應用外殼會先完整下載到獨立 cache，完成後圖示才會提示套用。使用者按下更新後，Service Worker 才會整組切換並重新載入，不會在背景改寫目前使用中的版本。
+
+部署端應讓 `sw.js`、HTML 與 manifest 每次重新驗證，並一次完整發布 `index.html`、CSS、JavaScript、`sw.js` 與 `vendor/`。只有帶內容雜湊、確認不會原地改寫的檔案才能設定 `immutable`。離線快取包含 LineUp 應用程式與 IndexedDB 標註資料，不會複製使用者從 SD 卡選取的影片。
+
+## 尚未假裝完成的部分
+
+以下項目需要教練的真實 GoPro／相機 SD 卡素材集才能可靠開發與驗收：
+
+- WebCodecs + mp4box.js 的 GOP 畫格快取與精確前後逐格
+- 從 MP4 容器 metadata 計算原生 FPS
+- MTS / M2TS 的 ffmpeg.wasm 免重編碼換容器
+- HEVC 與 4:2:2 10-bit 的相容性降級策略
+- 雙片同步對比
+
+目前版本在這些引擎完成前仍使用瀏覽器原生 `<video>` 逐格，並提供手動 FPS 選擇作為可控的過渡方案。
+
+## 本機啟動
+
+PWA、Service Worker 與本機檔案 API 需要透過 HTTP 開啟，不要直接雙擊 `index.html`。
+
 ```bash
-# Clone the repository
-git clone https://github.com/zzzhilu/VideoAnnotationTool.git
-cd VideoAnnotationTool
+cd LineUp
 
-# Serve with any static server
-python -m http.server 8080
-# or
-npx serve .
-```
-
-Open `http://localhost:8080` in your browser.
-
----
-
-## 🛠 Tech Stack
-
-| Layer | Technology |
-|-------|-----------|
-| Drawing Engine | [p5.js](https://p5js.org/) (Instance Mode) |
-| Video Playback | HTML5 `<video>` with Pointer Events |
-| Styling | Vanilla CSS (Spotify-inspired dark theme) |
-| State Management | Vanilla JS with `Object.defineProperty` proxy |
-| Deployment | GitHub Pages (static files) |
-
----
-
-## 📁 Project Structure
-
-```
-├── index.html      # Main HTML — landing page + workspace layout
-├── app.js          # Core logic — tab system, video controls, export/import
-├── sketch.js       # p5.js drawing engine — strokes, rendering, input handling
-└── style.css       # Spotify-inspired dark theme + responsive layout
-```
-
----
-
-## 🎨 Design
-
-- **Spotify-inspired dark UI** with `#121212` deep background and `#1ed760` accent
-- **Typography:** Outfit (body) + JetBrains Mono (code/timecodes)
-- **Responsive:** Works on desktop, tablet, and mobile
-
----
-
-## 📄 License
-
-MIT
-
----
-
-<br>
-
-# 🎬 影片標註工具
-
-本地優先、注重隱私的影片標註工具，完全在瀏覽器中運行。逐幀繪製標註，零上傳 — 所有資料都留在你的裝置上。
-
-🔗 **線上體驗：** [https://zzzhilu.github.io/VideoAnnotationTool/](https://zzzhilu.github.io/VideoAnnotationTool/)
-
----
-
-## ✨ 功能特色
-
-### 核心功能
-- **逐幀繪圖** — 暫停在任一影格上，直接在影片上繪製標註
-- **多色調色盤** — 黃、紅、綠、青、白，一鍵切換
-- **復原與清除** — 復原上一筆畫，或清除當前影格的所有標註
-- **時間軸標記** — 時間軸上以小標記顯示哪些影格有標註
-- **鍵盤快捷鍵** — Space（播放/暫停）、方向鍵（逐幀）、Ctrl+Z（復原）
-
-### 多影片分頁系統
-- **分頁介面** — 同時開啟多個影片，各自獨立為一個分頁
-- **拖放操作** — 將影片拖入首頁或工作區即可開啟新分頁
-- **狀態保存** — 切換分頁時自動保存播放位置與標註資料
-- **滑動窗口記憶體管理** — 僅保留當前分頁前後各一個分頁的影片 blob；超出範圍的分頁自動釋放記憶體，切回時從 File 物件重建
-
-### 匯出 / 匯入
-- **JSON 匯出** — 將所有標註（單一或多分頁）儲存為可攜的 JSON 檔案
-- **v1 相容** — 可匯入舊版單影片標註檔案
-- **v2 多分頁格式** — 一次匯出/匯入所有開啟分頁的標註
-
-### 擴充格式支援
-- **廣泛的容器支援** — MP4、MOV、MKV、AVI、WebM、M4V、OGV、TS、FLV 等
-- **FPS 自動偵測** — 自動偵測影片原生幀率（24/25/30/50/60fps），精確逐幀步進
-- **編碼錯誤處理** — 當遇到不支援的編碼（如 H.265/HEVC）時，顯示清晰的錯誤訊息和轉檔建議
-
-### iPad / Apple Pencil 支援
-- **Pointer Events** — 完整支援觸控筆輸入與掌紋排斥
-- **高取樣率** — 使用 `getCoalescedEvents()` 實現流暢的 Apple Pencil 曲線
-- **觸控安全** — 僅畫布攔截觸控事件；時間軸與按鈕維持正常互動
-
----
-
-## 🚀 快速開始
-
-### 線上使用
-直接訪問[線上版本](https://zzzhilu.github.io/VideoAnnotationTool/) — 無需安裝。
-
-### 本地開發
-```bash
-# 複製儲存庫
-git clone https://github.com/zzzhilu/VideoAnnotationTool.git
-cd VideoAnnotationTool
-
-# 使用任何靜態伺服器
+# 任選一種靜態伺服器
 python -m http.server 8080
 # 或
 npx serve .
 ```
 
-在瀏覽器開啟 `http://localhost:8080`。
+然後開啟 `http://localhost:8080`。
 
----
+## 快捷鍵
 
-## 🛠 技術架構
+| 按鍵 | 功能 |
+|---|---|
+| `Space` | 播放／暫停 |
+| `← / →` | 前後一格 |
+| `Shift + ← / →` | 前後十格 |
+| `[ / ]` | 降速／升速 |
+| `0` | 回到 1× |
+| `I / O` | A–B 起點／終點 |
+| `M` | 浪段起點／終點 |
+| `1–8` | 標給學員 A–H |
+| `X` | 淘汰 |
+| `S` | 重點 |
+| `G` | 第一支未看影片 |
+| `B / L / A / K` | 筆刷／直線／箭頭／角度 |
+| `H / V` | 水平／垂直參考線 |
+| `P` | 簡報模式 |
+| `Ctrl/Cmd + Z` | 復原 |
 
-| 層級 | 技術 |
-|------|------|
-| 繪圖引擎 | [p5.js](https://p5js.org/)（Instance Mode） |
-| 影片播放 | HTML5 `<video>` + Pointer Events |
-| 樣式 | 原生 CSS（Spotify 風格深色主題） |
-| 狀態管理 | 原生 JS + `Object.defineProperty` 代理 |
-| 部署 | GitHub Pages（純靜態檔案） |
+## 專案結構
 
----
-
-## 📁 專案結構
-
+```text
+├── index.html             # LineUp 介面與無障礙控制
+├── style.css              # 暖黑、救生橘、完成綠的教室器材介面
+├── app.js                 # 場次、播放器、浪段、快篩、持久化與匯出
+├── sketch.js              # p5 標註／量角引擎
+├── manifest.webmanifest   # PWA 設定
+├── sw.js                  # 離線應用外殼與背景更新
+├── favicon.png            # 藍橘浪形網站圖示
+├── icon-192.png           # PWA 圖示
+├── icon-512.png           # PWA 高解析圖示
+├── apple-touch-icon.png   # iPhone／iPad 主畫面圖示
+└── vendor/
+    └── p5.min.js
 ```
-├── index.html      # 主頁面 — 首頁 + 工作區佈局
-├── app.js          # 核心邏輯 — 分頁系統、影片控制、匯出入
-├── sketch.js       # p5.js 繪圖引擎 — 筆畫、渲染、輸入處理
-└── style.css       # Spotify 風格深色主題 + 響應式佈局
-```
 
----
+## 瀏覽器建議
 
-## 🎨 設計
+- 新版 Chrome / Edge（HTTPS 或 localhost）：可直接建立資料夾、複製與安全搬移影片
+- Safari / Firefox 或沒有資料夾寫入權限的預覽環境：可播放、標註並匯出分類清單；直接整理請改用 Chrome／Edge 的 HTTPS 上線版或 localhost
+- Safari 同時是 Apple Pencil 與 Apple 裝置 HEVC 播放的重要驗收環境
 
-- **Spotify 風格深色 UI**：`#121212` 深色背景 + `#1ed760` 主題色
-- **字體：** Outfit（內文）+ JetBrains Mono（時間碼/程式碼）
-- **響應式設計：** 支援桌面、平板、手機
-
----
-
-## 📄 授權
+## License
 
 MIT

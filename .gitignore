@@ -2,3 +2,24 @@ git-push.bat
 DESIGN.md
 .DS_Store
 Thumbs.db
+
+# Local coaching media and generated organization folders
+*.[mM][pP]4
+*.[mM]4[vV]
+*.[mM][oO][vV]
+*.[wW][eE][bB][mM]
+*.[mM][kK][vV]
+*.[aA][vV][iI]
+*.[mM][tT][sS]
+*.[mM]2[tT][sS]
+LineUp分類_*/
+LineUp改名_*/
+
+# Local deployment credentials and tool state
+.env
+.env.*
+!.env.example
+.firebase/
+firebase-debug.log*
+.wrangler/
+.dev.vars
