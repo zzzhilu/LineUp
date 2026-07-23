@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.07.23.18 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -15,6 +15,8 @@ const ROSTER_COLORS = [
 ];
 const WHEEL_NAVIGATION_THRESHOLD = 48;
 const WHEEL_NAVIGATION_RESET_MS = 220;
+const MAX_SNAPSHOT_EDGE = 2560;
+const MAX_SNAPSHOT_PIXELS = 4_000_000;
 const VIDEO_EXTENSIONS = new Set([
   'mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'ogv', 'ogg', '3gp', '3g2',
   'ts', 'mts', 'm2ts', 'flv', 'wmv', 'mpg', 'mpeg', 'm2v', 'vob',
@@ -56,6 +58,9 @@ window.APP = {
   _timelineScrubbing: false,
   _timelinePointerId: null,
   _timelineWasPlaying: false,
+  _timelineSeekRAF: null,
+  _timelinePendingTime: null,
+  _timelineResumeAfterSeek: false,
   _stageScrubbing: false,
   _stageScrubGesture: null,
   _stageScrubRAF: null,
@@ -68,6 +73,8 @@ window.APP = {
   _playTrackerTimer: null,
   _playTrackerLast: 0,
   _frameMonitorToken: 0,
+  _frameMonitorId: null,
+  _frameMonitorKind: '',
   _presentationTimer: null,
   _deferredInstallPrompt: null,
   _serviceWorkerRegistration: null,
@@ -78,6 +85,7 @@ window.APP = {
   _pwaInstallFailed: false,
   _reloadOnControllerChange: false,
   _controllerChangeHandled: false,
+  _shellActivationPromise: null,
   _organizeRunning: false,
   _organizationPickerOpen: false,
   _organizationPreparing: false,
@@ -86,6 +94,7 @@ window.APP = {
   _organizeOutputToken: '',
   _reloadWaitingTimer: null,
   _writableDirectoryUnavailable: false,
+  _snapshotPending: false,
 };
 
 const APP = window.APP;
@@ -708,6 +717,7 @@ async function collectDirectoryVideoSources(rootDirectoryHandle) {
         continue;
       }
       if (handle.kind !== 'file') continue;
+      if (!VIDEO_EXTENSIONS.has(fileExtension(name))) continue;
       const file = await handle.getFile();
       if (!isVideoFile(file)) continue;
       sources.push({
@@ -882,6 +892,18 @@ function saveActiveTabState(immediate = false) {
   else schedulePersist(tab);
 }
 
+function cancelMediaInteractionState() {
+  cancelFrameMonitor();
+  if (APP._timelineScrubbing) {
+    endTimelineScrub(null, true);
+  } else {
+    cancelTimelineSeekQueue();
+    APP._timelinePointerId = null;
+    APP._timelineWasPlaying = false;
+  }
+  finishStageScrub(null, true);
+}
+
 async function activateTab(id) {
   if (id === APP.activeTabId && dom.video.currentSrc) {
     setSessionPanel(false);
@@ -889,6 +911,7 @@ async function activateTab(id) {
   }
 
   stopPlayTracker();
+  cancelMediaInteractionState();
   saveActiveTabState(true);
   dom.video.pause();
 
@@ -950,6 +973,7 @@ function closeTab(id) {
   APP.tabs.splice(index, 1);
 
   if (!APP.tabs.length) {
+    cancelMediaInteractionState();
     APP.activeTabId = null;
     APP.sourceDirectoryHandle = null;
     APP.sourceDirectoryName = '';
@@ -1099,7 +1123,7 @@ function updateActiveUI() {
   renderRoster();
   updateTriageUI();
   updateTimeUI(true);
-  setPlayState(false);
+  setPlayState(!dom.video.paused);
 }
 
 function updateStageInteraction() {
@@ -1123,13 +1147,23 @@ function setPlayState(playing) {
     startFrameMonitor();
   } else {
     stopPlayTracker();
-    ++APP._frameMonitorToken;
+    cancelFrameMonitor();
   }
   window.requestAnnotationRender?.();
 }
 
 async function togglePlay() {
   if (!getActiveTab()) return;
+  if (APP._timelinePendingTime !== null || dom.video.seeking) {
+    if (dom.video.paused) {
+      APP._timelineResumeAfterSeek = true;
+    } else {
+      APP._timelineResumeAfterSeek = false;
+      dom.video.pause();
+    }
+    return;
+  }
+  APP._timelineResumeAfterSeek = false;
   if (dom.video.paused) {
     try {
       await dom.video.play();
@@ -1145,8 +1179,10 @@ async function togglePlay() {
 function stepFrames(count) {
   const tab = getActiveTab();
   if (!tab) return;
+  const startTime = APP._timelinePendingTime ?? dom.video.currentTime;
+  cancelTimelineSeekQueue();
   dom.video.pause();
-  const target = dom.video.currentTime + (count / activeFPS());
+  const target = startTime + (count / activeFPS());
   dom.video.currentTime = clamp(target, 0, Number.isFinite(dom.video.duration) ? dom.video.duration : tab.duration);
   updateTimeUI(true);
   window.requestAnnotationRender?.();
@@ -1181,6 +1217,8 @@ function beginStageScrub(event) {
   const duration = Number(dom.video.duration) || getActiveTab().duration || 0;
   if (!(duration > 0)) return;
 
+  const scrubStartTime = APP._timelinePendingTime ?? dom.video.currentTime;
+  cancelTimelineSeekQueue();
   event.preventDefault();
   clearTimeout(APP._stageScrubBadgeTimer);
   APP._stageScrubBadgeTimer = null;
@@ -1191,7 +1229,7 @@ function beginStageScrub(event) {
     button: event.button,
     startX: event.clientX,
     startY: event.clientY,
-    startFrame: Math.round(dom.video.currentTime * activeFPS()),
+    startFrame: Math.round(scrubStartTime * activeFPS()),
     maxFrame: Math.max(0, Math.ceil(duration * activeFPS()) - 1),
     deadzone: event.pointerType === 'touch' ? 10 : 6,
     pixelsPerFrame: event.pointerType === 'touch' ? 7 : 5,
@@ -1314,28 +1352,75 @@ function updateSpeedUI() {
 
 function enforceLoop() {
   const tab = getActiveTab();
-  if (!tab?.loop.enabled || APP._timelineScrubbing || APP._stageScrubbing) return;
+  if (
+    !tab?.loop.enabled
+    || APP._timelineScrubbing
+    || APP._timelinePendingTime !== null
+    || APP._stageScrubbing
+  ) return;
   const { in: start, out: end } = tab.loop;
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
-  if (dom.video.currentTime >= end - (0.35 / activeFPS())) dom.video.currentTime = start;
+  if (!dom.video.seeking && dom.video.currentTime >= end - (0.35 / activeFPS())) {
+    dom.video.currentTime = start;
+  }
+}
+
+function hasActiveLoop() {
+  const loop = getActiveTab()?.loop;
+  return Boolean(
+    loop?.enabled
+    && Number.isFinite(loop.in)
+    && Number.isFinite(loop.out)
+    && loop.out > loop.in
+  );
+}
+
+function cancelFrameMonitor() {
+  ++APP._frameMonitorToken;
+  if (APP._frameMonitorId === null) return;
+  if (
+    APP._frameMonitorKind === 'video'
+    && typeof dom.video.cancelVideoFrameCallback === 'function'
+  ) {
+    dom.video.cancelVideoFrameCallback(APP._frameMonitorId);
+  } else {
+    cancelAnimationFrame(APP._frameMonitorId);
+  }
+  APP._frameMonitorId = null;
+  APP._frameMonitorKind = '';
 }
 
 function startFrameMonitor() {
-  const token = ++APP._frameMonitorToken;
-  const monitor = () => {
-    if (token !== APP._frameMonitorToken || dom.video.paused) return;
-    enforceLoop();
-    if ('requestVideoFrameCallback' in dom.video) dom.video.requestVideoFrameCallback(monitor);
-    else requestAnimationFrame(monitor);
+  cancelFrameMonitor();
+  if (dom.video.paused || !hasActiveLoop()) return;
+  const token = APP._frameMonitorToken;
+  const usesVideoFrames =
+    typeof dom.video.requestVideoFrameCallback === 'function'
+    && typeof dom.video.cancelVideoFrameCallback === 'function';
+
+  const schedule = (callback) => {
+    APP._frameMonitorKind = usesVideoFrames ? 'video' : 'animation';
+    APP._frameMonitorId = usesVideoFrames
+      ? dom.video.requestVideoFrameCallback(callback)
+      : requestAnimationFrame(callback);
   };
-  if ('requestVideoFrameCallback' in dom.video) dom.video.requestVideoFrameCallback(monitor);
-  else requestAnimationFrame(monitor);
+
+  const monitor = () => {
+    APP._frameMonitorId = null;
+    if (token !== APP._frameMonitorToken || dom.video.paused || !hasActiveLoop()) {
+      APP._frameMonitorKind = '';
+      return;
+    }
+    enforceLoop();
+    schedule(monitor);
+  };
+  schedule(monitor);
 }
 
 function setLoopPoint(kind) {
   const tab = getActiveTab();
   if (!tab) return;
-  const time = dom.video.currentTime;
+  const time = effectiveMediaTime();
   if (kind === 'in') {
     tab.loop.in = time;
     if (Number.isFinite(tab.loop.out) && tab.loop.out <= time) {
@@ -1356,6 +1441,7 @@ function setLoopPoint(kind) {
     showToast(`A–B 循環：${formatClock(tab.loop.in)} → ${formatClock(time)}`);
   }
   renderLoop();
+  startFrameMonitor();
   schedulePersist(tab);
 }
 
@@ -1368,6 +1454,7 @@ function toggleLoop() {
   }
   tab.loop.enabled = !tab.loop.enabled;
   renderLoop();
+  startFrameMonitor();
   schedulePersist(tab);
 }
 
@@ -1376,6 +1463,7 @@ function clearLoop() {
   if (!tab) return;
   tab.loop = { in: null, out: null, enabled: false };
   renderLoop();
+  startFrameMonitor();
   schedulePersist(tab);
 }
 
@@ -1442,7 +1530,7 @@ function validWave(wave) {
 function toggleWaveMarker() {
   const tab = getActiveTab();
   if (!tab) return;
-  const time = dom.video.currentTime;
+  const time = effectiveMediaTime();
   if (!Number.isFinite(tab.waveDraftStart)) {
     tab.waveDraftStart = time;
     dom.waveDraftBadge.classList.remove('hidden');
@@ -1483,6 +1571,7 @@ function cancelWaveDraft() {
 }
 
 function jumpToWave(wave) {
+  cancelTimelineSeekQueue();
   dom.video.pause();
   dom.video.currentTime = wave.start;
   updateTimeUI(true);
@@ -1491,9 +1580,11 @@ function jumpToWave(wave) {
 function loopWave(wave) {
   const tab = getActiveTab();
   if (!tab) return;
+  cancelTimelineSeekQueue();
   tab.loop = { in: wave.start, out: wave.end, enabled: true };
   dom.video.currentTime = wave.start;
   renderLoop();
+  startFrameMonitor();
   schedulePersist(tab);
   showToast(`正在循環「${wave.label}」。`);
 }
@@ -2158,6 +2249,7 @@ function openOrganizationDialog() {
 
 async function resetSessionAfterOrganization() {
   stopPlayTracker();
+  cancelMediaInteractionState();
   try {
     await flushSessionPersistence();
   } catch {
@@ -2857,6 +2949,7 @@ async function performOrganization(plan) {
   if (itemsToDelete.length) {
     const activeId = APP.activeTabId;
     stopPlayTracker();
+    cancelMediaInteractionState();
     dom.video.pause();
     dom.video.removeAttribute('src');
     dom.video.load();
@@ -3092,26 +3185,100 @@ function finishOrganizationFallback(title, detail) {
   dom.btnStartOrganize.textContent = '完成';
 }
 
-function exportSnapshot() {
-  const tab = getActiveTab();
-  if (!tab || !dom.video.videoWidth) return;
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = dom.video.videoWidth;
-    canvas.height = dom.video.videoHeight;
-    const context = canvas.getContext('2d');
-    context.drawImage(dom.video, 0, 0, canvas.width, canvas.height);
-    const overlay = dom.canvasContainer.querySelector('canvas');
-    if (overlay) context.drawImage(overlay, 0, 0, canvas.width, canvas.height);
+function snapshotDimensions(sourceWidth, sourceHeight) {
+  const scale = Math.min(
+    1,
+    MAX_SNAPSHOT_EDGE / Math.max(sourceWidth, sourceHeight),
+    Math.sqrt(MAX_SNAPSHOT_PIXELS / (sourceWidth * sourceHeight))
+  );
+  return {
+    width: Math.max(1, Math.floor(sourceWidth * scale)),
+    height: Math.max(1, Math.floor(sourceHeight * scale)),
+  };
+}
+
+function canvasToBlob(canvas, type = 'image/png') {
+  return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
-      if (!blob) return;
-      const base = tab.fileName.replace(/\.[^.]+$/, '');
-      const stamp = formatClock(dom.video.currentTime).replaceAll(':', '-');
-      downloadBlob(blob, `${base}_LineUp_${stamp}.png`);
-      showToast('已儲存目前畫面與標註。');
-    }, 'image/png');
+      if (blob) resolve(blob);
+      else reject(new Error('Snapshot encoding failed'));
+    }, type);
+  });
+}
+
+async function exportSnapshot() {
+  const tab = getActiveTab();
+  if (
+    !tab
+    || !dom.video.videoWidth
+    || dom.video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
+    || APP._snapshotPending
+  ) return;
+  if (dom.video.seeking || APP._timelinePendingTime !== null) {
+    showToast('影片仍在定位影格，完成後再儲存快照。');
+    return;
+  }
+
+  APP._snapshotPending = true;
+  const captureTime = Number(dom.video.currentTime) || 0;
+  const captureFileName = tab.fileName;
+  const wasDisabled = dom.btnSnapshot.disabled;
+  dom.btnSnapshot.disabled = true;
+  dom.btnSnapshot.setAttribute('aria-busy', 'true');
+  let canvas = null;
+  try {
+    const sourceWidth = dom.video.videoWidth;
+    const sourceHeight = dom.video.videoHeight;
+    const output = snapshotDimensions(sourceWidth, sourceHeight);
+    canvas = document.createElement('canvas');
+    canvas.width = output.width;
+    canvas.height = output.height;
+    const context = canvas.getContext('2d', { alpha: false });
+    if (!context) throw new Error('Canvas 2D is unavailable');
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(
+      dom.video,
+      0,
+      0,
+      sourceWidth,
+      sourceHeight,
+      0,
+      0,
+      output.width,
+      output.height
+    );
+
+    const overlay = document.getElementById('annotationCanvas');
+    if (overlay?.width && overlay?.height) {
+      context.drawImage(
+        overlay,
+        0,
+        0,
+        overlay.width,
+        overlay.height,
+        0,
+        0,
+        output.width,
+        output.height
+      );
+    }
+
+    const blob = await canvasToBlob(canvas);
+    const base = captureFileName.replace(/\.[^.]+$/, '');
+    const stamp = formatClock(captureTime).replaceAll(':', '-');
+    downloadBlob(blob, `${base}_LineUp_${stamp}.png`);
+    showToast(`已儲存目前畫面與標註（${output.width}×${output.height}）。`);
   } catch {
     showToast('這個瀏覽器無法輸出目前畫面。');
+  } finally {
+    if (canvas) {
+      canvas.width = 1;
+      canvas.height = 1;
+    }
+    APP._snapshotPending = false;
+    dom.btnSnapshot.disabled = wasDisabled;
+    dom.btnSnapshot.removeAttribute('aria-busy');
   }
 }
 
@@ -3130,7 +3297,7 @@ function setPresentationMode(enabled) {
     dom.workspace.classList.remove('cursor-hidden');
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   }
-  requestAnimationFrame(() => window.resizeP5Canvas?.());
+  requestAnimationFrame(() => window.resizeAnnotationCanvas?.());
 }
 
 function armPresentationIdle() {
@@ -3330,7 +3497,7 @@ async function activateWaitingWorker(registration) {
   }
   APP._reloadOnControllerChange = true;
   setPWAState('applying');
-  waiting.postMessage({ type: 'SKIP_WAITING' });
+  waiting.postMessage({ type: 'APPLY_UPDATE' });
   return true;
 }
 
@@ -3344,6 +3511,12 @@ async function verifyCurrentShell() {
 
   setPWAState('preparing');
   registration.active.postMessage({ type: 'VERIFY_SHELL' });
+}
+
+function requestActiveShellVersion() {
+  const worker = navigator.serviceWorker?.controller
+    || APP._serviceWorkerRegistration?.active;
+  worker?.postMessage({ type: 'GET_SHELL_VERSION' });
 }
 
 function scheduleReloadWhenOrganizationSafe(delay = 900) {
@@ -3370,19 +3543,25 @@ async function handleActivatedShell(version) {
     return;
   }
   if (APP._controllerChangeHandled) return;
+  if (APP._shellActivationPromise) return APP._shellActivationPromise;
 
-  APP._controllerChangeHandled = true;
-  APP._reloadOnControllerChange = true;
-  setPWAState('applying');
-  try {
-    await persistBeforePWAUpdate();
-    scheduleReloadWhenOrganizationSafe();
-  } catch {
-    setPWAState('error', {
-      tooltip: '新版已啟用，但無法保存目前場次；請先匯出備份再重新整理',
-    });
-    showToast('新版已啟用，但目前場次無法自動保存；請先匯出備份再重新整理。', 7000);
-  }
+  APP._shellActivationPromise = (async () => {
+    setPWAState('applying');
+    try {
+      await persistBeforePWAUpdate();
+      APP._controllerChangeHandled = true;
+      APP._reloadOnControllerChange = true;
+      scheduleReloadWhenOrganizationSafe();
+    } catch {
+      setPWAState('error', {
+        tooltip: '新版已啟用，但無法保存目前場次；請先匯出備份再重新整理',
+      });
+      showToast('新版已啟用，但目前場次無法自動保存；請先匯出備份再重新整理。', 7000);
+    } finally {
+      APP._shellActivationPromise = null;
+    }
+  })();
+  return APP._shellActivationPromise;
 }
 
 async function enableOffline() {
@@ -3483,6 +3662,7 @@ async function setupPWA() {
     });
 
     navigator.serviceWorker.addEventListener('controllerchange', () => {
+      requestActiveShellVersion();
       if (!APP._reloadOnControllerChange || APP._controllerChangeHandled) {
         APP._pwaCacheReady = true;
         if (!APP._reloadOnControllerChange) setPWAState(navigator.onLine ? 'ready' : 'offline');
@@ -3519,6 +3699,14 @@ async function setupPWA() {
         showToast('離線使用已就緒；之後也可按右上角圖示檢查更新。');
       } else if (message.type === 'SHELL_ACTIVATED') {
         void handleActivatedShell(message.version);
+      } else if (message.type === 'SHELL_VERSION') {
+        void handleActivatedShell(message.version);
+      } else if (message.type === 'UPDATE_APPLY_ERROR') {
+        APP._reloadOnControllerChange = false;
+        setPWAState('error', {
+          tooltip: '新版快取驗證失敗；舊版本仍在運作，請重新連線後重試',
+        });
+        showToast('新版檔案不完整，尚未切換版本；請重新連線後再試。', 6000);
       } else if (message.type === 'OFFLINE_ERROR') {
         if (message.version && message.version !== CURRENT_SHELL_VERSION) return;
         setPWAState('error');
@@ -3534,9 +3722,11 @@ async function setupPWA() {
       )) {
         setPWAState(navigator.onLine ? 'ready' : 'offline');
       }
+      requestActiveShellVersion();
     });
 
     await checkForPWAUpdate({ force: true });
+    requestActiveShellVersion();
     APP._pwaCheckTimer = setInterval(() => {
       if (document.visibilityState === 'visible') checkForPWAUpdate();
     }, PWA_CHECK_INTERVAL);
@@ -3754,11 +3944,81 @@ dom.stageWrapper.addEventListener('wheel', (event) => {
   navigateAdjacentVideo(direction);
 }, { passive: false });
 
-function seekFromTimelineValue() {
-  const duration = Number(dom.video.duration) || getActiveTab()?.duration || 0;
-  if (duration) dom.video.currentTime = (Number(dom.timeline.value) / 100) * duration;
+function timelineDuration() {
+  return Number(dom.video.duration) || getActiveTab()?.duration || 0;
+}
+
+function effectiveMediaTime() {
+  const candidate = Number(APP._timelinePendingTime ?? dom.video.currentTime) || 0;
+  const duration = timelineDuration();
+  return clamp(candidate, 0, Math.max(0, duration || candidate));
+}
+
+function updateTimelinePreview(time, duration = timelineDuration()) {
+  const target = clamp(Number(time) || 0, 0, Math.max(0, duration));
+  dom.timeCurrent.textContent = formatClock(target);
+  dom.timeDuration.textContent = formatClock(duration);
+  dom.frameNumber.textContent =
+    `F ${String(Math.max(0, Math.round(target * activeFPS()))).padStart(6, '0')}`;
+}
+
+function maybeResumeAfterTimelineSeek() {
+  if (
+    !APP._timelineResumeAfterSeek
+    || APP._timelinePendingTime !== null
+    || dom.video.seeking
+  ) return;
+  APP._timelineResumeAfterSeek = false;
+  dom.video.play().catch(() => setPlayState(false));
+}
+
+function flushTimelineSeek() {
+  APP._timelineSeekRAF = null;
+  if (APP._timelinePendingTime === null) {
+    maybeResumeAfterTimelineSeek();
+    return;
+  }
+  if (dom.video.seeking) return;
+
+  const duration = timelineDuration();
+  const target = clamp(APP._timelinePendingTime, 0, Math.max(0, duration));
+  APP._timelinePendingTime = null;
+  const tolerance = Math.max(0.0005, 0.1 / activeFPS());
+  if (Math.abs(dom.video.currentTime - target) <= tolerance) {
+    updateTimeUI(true);
+    window.requestAnnotationRender?.();
+    schedulePersist(getActiveTab(), 500);
+    maybeResumeAfterTimelineSeek();
+    return;
+  }
+
+  dom.video.currentTime = target;
   updateTimeUI(false);
   window.requestAnnotationRender?.();
+}
+
+function queueTimelineSeek(time) {
+  const duration = timelineDuration();
+  if (!(duration > 0)) return;
+  const target = clamp(Number(time) || 0, 0, duration);
+  APP._timelinePendingTime = target;
+  updateTimelinePreview(target, duration);
+  if (APP._timelineSeekRAF !== null || dom.video.seeking) return;
+  APP._timelineSeekRAF = requestAnimationFrame(flushTimelineSeek);
+}
+
+function queueTimelineSeekFromValue() {
+  const duration = timelineDuration();
+  if (duration > 0) queueTimelineSeek((Number(dom.timeline.value) / 100) * duration);
+}
+
+function cancelTimelineSeekQueue() {
+  if (APP._timelineSeekRAF !== null) {
+    cancelAnimationFrame(APP._timelineSeekRAF);
+    APP._timelineSeekRAF = null;
+  }
+  APP._timelinePendingTime = null;
+  APP._timelineResumeAfterSeek = false;
 }
 
 function updateTimelineFromPointer(event) {
@@ -3769,7 +4029,7 @@ function updateTimelineFromPointer(event) {
   const usableWidth = Math.max(1, rect.width - (thumbRadius * 2));
   const percent = clamp(((event.clientX - rect.left - thumbRadius) / usableWidth) * 100, 0, 100);
   dom.timeline.value = String(percent);
-  seekFromTimelineValue();
+  queueTimelineSeekFromValue();
 }
 
 dom.timeline.addEventListener('pointerdown', (event) => {
@@ -3780,25 +4040,52 @@ dom.timeline.addEventListener('pointerdown', (event) => {
   APP._timelinePointerId = event.pointerId;
   if (APP._timelineWasPlaying) dom.video.pause();
   dom.timeline.focus({ preventScroll: true });
+  try {
+    dom.timeline.setPointerCapture?.(event.pointerId);
+  } catch {
+    // Window pointerup remains as a completion fallback.
+  }
   updateTimelineFromPointer(event);
 });
-dom.timeline.addEventListener('pointermove', updateTimelineFromPointer, { passive: false });
-dom.timeline.addEventListener('input', seekFromTimelineValue);
+dom.timeline.addEventListener('input', () => {
+  if (!APP._timelineScrubbing) queueTimelineSeekFromValue();
+});
 function endTimelineScrub(event, cancelled = false) {
   if (!APP._timelineScrubbing) return;
   if (event && event.pointerId !== APP._timelinePointerId) return;
   if (!cancelled && event) updateTimelineFromPointer(event);
+  const pointerId = APP._timelinePointerId;
   APP._timelineScrubbing = false;
   APP._timelinePointerId = null;
-  updateTimeUI(true);
-  saveActiveTabState();
   const shouldResume = APP._timelineWasPlaying && !cancelled;
   APP._timelineWasPlaying = false;
-  if (shouldResume) dom.video.play().catch(() => setPlayState(false));
+  APP._timelineResumeAfterSeek = shouldResume;
+  try {
+    if (dom.timeline.hasPointerCapture?.(pointerId)) {
+      dom.timeline.releasePointerCapture(pointerId);
+    }
+  } catch {
+    // Pointer capture may already have been released.
+  }
+
+  if (cancelled) {
+    cancelTimelineSeekQueue();
+    updateTimeUI(true);
+    return;
+  }
+  if (APP._timelinePendingTime !== null && APP._timelineSeekRAF === null && !dom.video.seeking) {
+    APP._timelineSeekRAF = requestAnimationFrame(flushTimelineSeek);
+  } else if (APP._timelinePendingTime === null && !dom.video.seeking) {
+    updateTimeUI(true);
+    maybeResumeAfterTimelineSeek();
+  }
 }
 dom.timeline.addEventListener('pointerup', endTimelineScrub);
 dom.timeline.addEventListener('pointercancel', (event) => endTimelineScrub(event, true));
-dom.timeline.addEventListener('change', () => endTimelineScrub());
+dom.timeline.addEventListener('lostpointercapture', (event) => endTimelineScrub(event, true));
+dom.timeline.addEventListener('change', () => {
+  if (APP._timelineScrubbing) endTimelineScrub();
+});
 window.addEventListener('pointermove', updateTimelineFromPointer, { passive: false });
 window.addEventListener('pointerup', endTimelineScrub);
 window.addEventListener('pointerup', finishStageScrub);
@@ -3823,7 +4110,7 @@ dom.video.addEventListener('loadedmetadata', () => {
   setPlayState(false);
   updateActiveUI();
   renderSession();
-  requestAnimationFrame(() => window.resizeP5Canvas?.());
+  requestAnimationFrame(() => window.resizeAnnotationCanvas?.());
 });
 dom.video.addEventListener('durationchange', () => {
   const tab = getActiveTab();
@@ -3844,14 +4131,25 @@ dom.video.addEventListener('ended', () => {
 });
 dom.video.addEventListener('timeupdate', () => {
   enforceLoop();
-  updateTimeUI();
-  window.requestAnnotationRender?.();
+  if (APP._timelinePendingTime === null) updateTimeUI();
+  else updateTimelinePreview(APP._timelinePendingTime);
+  if (!APP.isPlaying && APP._timelinePendingTime === null) {
+    window.requestAnnotationRender?.();
+  }
   schedulePersist(getActiveTab(), 2000);
 });
 dom.video.addEventListener('seeked', () => {
-  updateTimeUI();
-  window.requestAnnotationRender?.();
-  schedulePersist(getActiveTab(), 500);
+  if (APP._timelinePendingTime !== null) {
+    updateTimelinePreview(APP._timelinePendingTime);
+    if (APP._timelineSeekRAF === null) {
+      APP._timelineSeekRAF = requestAnimationFrame(flushTimelineSeek);
+    }
+  } else {
+    updateTimeUI();
+    window.requestAnnotationRender?.();
+    schedulePersist(getActiveTab(), 500);
+    maybeResumeAfterTimelineSeek();
+  }
   if (APP._stageScrubbing && Number.isFinite(APP._stageScrubPendingFrame)) {
     queueStageScrubFrame(APP._stageScrubPendingFrame);
   }
@@ -4012,8 +4310,11 @@ window.addEventListener('focus', () => {
   if (navigator.onLine) checkForPWAUpdate();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && navigator.onLine) checkForPWAUpdate();
+  if (document.visibilityState !== 'visible') return;
+  requestActiveShellVersion();
+  if (navigator.onLine) checkForPWAUpdate();
 });
+window.addEventListener('pageshow', requestActiveShellVersion);
 window.addEventListener('pointermove', armPresentationIdle, { passive: true });
 window.addEventListener('keydown', armPresentationIdle, { passive: true });
 window.addEventListener('beforeunload', (event) => {
@@ -4023,6 +4324,7 @@ window.addEventListener('beforeunload', (event) => {
   }
   clearInterval(APP._pwaCheckTimer);
   clearTimeout(APP._wheelNavigationResetTimer);
+  cancelMediaInteractionState();
   saveActiveTabState(true);
   APP.tabs.forEach(releaseTabMemory);
 });

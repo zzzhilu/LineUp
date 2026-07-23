@@ -24,7 +24,8 @@
 - 三點式角度規，直接顯示角度
 - 水平／垂直參考線
 - 目前影格與標註合成 PNG 快照
-- 無輸入時 p5 畫布停止重繪，將資源留給影片解碼
+- 原生 Canvas 2D 標註；筆刷輸入以 rAF 合併、點位降採樣並只補畫新增線段
+- 支援 Apple Pencil 感壓筆寬；無輸入時畫布完全停止重繪，將資源留給影片解碼
 
 ### 場次與團練
 
@@ -50,19 +51,19 @@
 - v3 JSON 備份；仍可匯入既有 v1 / v2 標註
 - 首頁右上角 SVG 按鈕可準備離線檔案、安裝 PWA，以及檢查／套用線上新版；進入影片後自動隱藏
 - 綠點代表離線版已就緒，橘點代表正在處理或有新版本，紅點代表目前不可用
-- p5.js 已放入 `vendor/` 自家託管，不依賴 CDN
+- 不依賴外部 JavaScript 框架或 CDN
 
 ### 上線版本更新
 
 每次部署前，請遞增 `index.html` 內的：
 
 ```html
-<meta name="lineup-version" content="2026.07.23.14">
+<meta name="lineup-version" content="2026.07.23.18">
 ```
 
-同一次發布也要將 `sw.js` 的 `BUILD_VERSION`，以及 HTML／manifest 內的 `?v=` 資源版本改成相同值。建議使用日期加流水號或 Git commit，例如 `2026.07.23.14`。已開啟的舊版會在回到視窗、恢復連線、每 30 分鐘或按下首頁右上角圖示時檢查此版本；新版應用外殼會先完整下載到獨立 cache，完成後圖示才會提示套用。使用者按下更新後，Service Worker 才會整組切換並重新載入，不會在背景改寫目前使用中的版本。
+同一次發布也要將 `sw.js` 的 `BUILD_VERSION`、HTML／manifest 內的 `?v=`，以及 `app.js`、`sketch.js`、`style.css` 的 `lineup-build` 標記改成相同值。建議使用日期加流水號或 Git commit，例如 `2026.07.23.18`。已開啟的舊版會在回到視窗、恢復連線、每 30 分鐘或按下首頁右上角圖示時檢查此版本；新版應用外殼會先完整下載到 staging cache，逐一驗證版本標記後才提交成候選 cache。使用者按下更新後，Service Worker 才會整組切換並重新載入，不會在背景改寫目前使用中的版本。
 
-部署端應讓 `sw.js`、HTML 與 manifest 每次重新驗證，並一次完整發布 `index.html`、CSS、JavaScript、`sw.js` 與 `vendor/`。只有帶內容雜湊、確認不會原地改寫的檔案才能設定 `immutable`。離線快取包含 LineUp 應用程式與 IndexedDB 標註資料，不會複製使用者從 SD 卡選取的影片。
+部署端應讓 `sw.js`、HTML 與 manifest 每次重新驗證，並一次完整發布 `index.html`、CSS、JavaScript 與 `sw.js`。只有帶內容雜湊、確認不會原地改寫的檔案才能設定 `immutable`。離線快取包含 LineUp 應用程式與 IndexedDB 標註資料，不會複製使用者從 SD 卡選取的影片。
 
 ## 尚未假裝完成的部分
 
@@ -117,15 +118,13 @@ npx serve .
 ├── index.html             # LineUp 介面與無障礙控制
 ├── style.css              # 暖黑、救生橘、完成綠的教室器材介面
 ├── app.js                 # 場次、播放器、浪段、快篩、持久化與匯出
-├── sketch.js              # p5 標註／量角引擎
+├── sketch.js              # 原生 Canvas 2D 標註／量角引擎
 ├── manifest.webmanifest   # PWA 設定
 ├── sw.js                  # 離線應用外殼與背景更新
 ├── favicon.png            # 藍橘浪形網站圖示
 ├── icon-192.png           # PWA 圖示
 ├── icon-512.png           # PWA 高解析圖示
-├── apple-touch-icon.png   # iPhone／iPad 主畫面圖示
-└── vendor/
-    └── p5.min.js
+└── apple-touch-icon.png   # iPhone／iPad 主畫面圖示
 ```
 
 ## 瀏覽器建議
