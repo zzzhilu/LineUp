@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.08.03.13 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.08.03.14 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -4133,7 +4133,7 @@ dom.video.addEventListener('timeupdate', () => {
   enforceLoop();
   if (APP._timelinePendingTime === null) updateTimeUI();
   else updateTimelinePreview(APP._timelinePendingTime);
-  if (!APP.isPlaying && APP._timelinePendingTime === null) {
+  if (APP._timelinePendingTime === null) {
     window.requestAnnotationRender?.();
   }
   schedulePersist(getActiveTab(), 2000);

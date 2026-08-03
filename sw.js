@@ -1,5 +1,5 @@
 /* LineUp application shell — local-first, atomic version updates. */
-const BUILD_VERSION = '2026.08.03.13';
+const BUILD_VERSION = '2026.08.03.14';
 const SCOPE_URL = new URL(self.registration.scope);
 // Cache Storage is shared by every service-worker scope on the origin. Keep the
 // complete path encoded, and length-prefix it so one scope can never be the

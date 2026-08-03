@@ -1,7 +1,28 @@
-/* LineUp annotation overlay — native Canvas 2D, event-driven. lineup-build:2026.08.03.13 */
+/* LineUp annotation overlay — native Canvas 2D, event-driven. lineup-build:2026.08.03.14 */
 'use strict';
 
+const ANNOTATION_DISPLAY_DURATION_SECONDS = 2.5;
+const ANNOTATION_DISPLAY_RADIUS_SECONDS = ANNOTATION_DISPLAY_DURATION_SECONDS / 2;
+
+function annotationsVisibleAtTime(annotations, currentTime) {
+  const time = Number(currentTime);
+  if (!Array.isArray(annotations) || !Number.isFinite(time)) return [];
+  return annotations.filter((annotation) => {
+    const timestamp = Number(annotation?.timestamp);
+    return Number.isFinite(timestamp)
+      && Math.abs(timestamp - time) <= ANNOTATION_DISPLAY_RADIUS_SECONDS;
+  });
+}
+
+globalThis.LineUpAnnotationWindow = Object.freeze({
+  durationSeconds: ANNOTATION_DISPLAY_DURATION_SECONDS,
+  radiusSeconds: ANNOTATION_DISPLAY_RADIUS_SECONDS,
+  select: annotationsVisibleAtTime,
+});
+
 (() => {
+  if (typeof document === 'undefined') return;
+
   const STROKE_WEIGHT = 3;
   const BRUSH_SAMPLE_DISTANCE_PX = 1.25;
   const BRUSH_PRESSURE_DELTA = 0.05;
@@ -88,14 +109,8 @@
     return Math.round(time * fps) / fps;
   }
 
-  function currentAnnotation() {
-    const time = APP.video.currentTime;
-    const tolerance = typeof APP.annotationTolerance === 'function'
-      ? APP.annotationTolerance()
-      : APP.TIME_TOLERANCE;
-    return APP.annotations.find(
-      (annotation) => Math.abs(Number(annotation.timestamp) - time) <= tolerance
-    ) || null;
+  function visibleAnnotations() {
+    return annotationsVisibleAtTime(APP.annotations, APP.video.currentTime);
   }
 
   function annotationForCommit() {
@@ -431,10 +446,9 @@
       overlayBlank = true;
     }
     brushRenderedPoints = 0;
-    if (!APP.video?.videoWidth || APP.isPlaying) return;
-    const annotation = currentAnnotation();
-    if (annotation) renderAnnotation(annotation);
-    renderPreview();
+    if (!APP.video?.videoWidth) return;
+    visibleAnnotations().forEach(renderAnnotation);
+    if (!APP.isPlaying) renderPreview();
   }
 
   function appendBrushSample(point, force = false) {
