@@ -1,5 +1,5 @@
 /* LineUp application shell — local-first, atomic version updates. */
-const BUILD_VERSION = '2026.07.23.18';
+const BUILD_VERSION = '2026.08.03.13';
 const SCOPE_URL = new URL(self.registration.scope);
 // Cache Storage is shared by every service-worker scope on the origin. Keep the
 // complete path encoded, and length-prefix it so one scope can never be the
@@ -22,7 +22,7 @@ const LEGACY_CACHE_PREFIX = 'lineup-shell-';
 const LEGACY_META_CACHE_NAME = 'lineup-shell-meta';
 const VERSIONED_ASSET = `?v=${BUILD_VERSION}`;
 const APP_SHELL_PATHS = [
-  './index.html',
+  `./${VERSIONED_ASSET}`,
   `./style.css${VERSIONED_ASSET}`,
   `./app.js${VERSIONED_ASSET}`,
   `./sketch.js${VERSIONED_ASSET}`,
@@ -32,7 +32,7 @@ const APP_SHELL_PATHS = [
   `./apple-touch-icon.png${VERSIONED_ASSET}`,
   `./manifest.webmanifest${VERSIONED_ASSET}`,
 ];
-const INDEX_URL = new URL('./index.html', SCOPE_URL).href;
+const INDEX_URL = new URL(`./${VERSIONED_ASSET}`, SCOPE_URL).href;
 const READY_URL = new URL(`./__lineup-shell-ready__${VERSIONED_ASSET}`, SCOPE_URL).href;
 const ACTIVE_VERSION_URL = new URL('./__lineup-active-version__', SCOPE_URL).href;
 const APP_SHELL_URLS = APP_SHELL_PATHS.map((path) => new URL(path, SCOPE_URL).href);
@@ -121,6 +121,7 @@ async function writeActiveBuildVersion() {
 function hasExpectedContentType(url, response) {
   const pathname = new URL(url).pathname.toLowerCase();
   const contentType = response.headers.get('content-type')?.toLowerCase() || '';
+  if (url === INDEX_URL) return contentType.includes('text/html');
   if (pathname.endsWith('.html')) return contentType.includes('text/html');
   if (pathname.endsWith('.css')) return contentType.includes('text/css');
   if (pathname.endsWith('.js')) return contentType.includes('javascript');
@@ -138,7 +139,7 @@ async function validateShellResponse(url, response) {
   }
 
   const pathname = new URL(url).pathname.toLowerCase();
-  if (pathname.endsWith('/index.html')) {
+  if (url === INDEX_URL) {
     const markup = await response.text();
     const versionMatch = markup.match(
       /<meta[^>]+name=["']lineup-version["'][^>]+content=["']([^"']+)["']/i
@@ -319,7 +320,7 @@ self.addEventListener('activate', (event) => {
 function isAppNavigation(request, requestURL) {
   if (request.mode !== 'navigate') return false;
   return requestURL.pathname === SCOPE_URL.pathname
-    || requestURL.pathname === new URL(INDEX_URL).pathname;
+    || requestURL.pathname === new URL('./index.html', SCOPE_URL).pathname;
 }
 
 function unavailableShellResponse() {

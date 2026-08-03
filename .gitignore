@@ -23,3 +23,5 @@ LineUp改名_*/
 firebase-debug.log*
 .wrangler/
 .dev.vars
+node_modules/
+dist/

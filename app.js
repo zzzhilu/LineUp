@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.07.23.18 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.08.03.13 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -3361,7 +3361,7 @@ function setPWAState(state, overrides = {}) {
 }
 
 async function readDeployedShellVersion() {
-  const url = new URL('./index.html', location.href);
+  const url = new URL('./', location.href);
   url.searchParams.set('lineup-update-check', String(Date.now()));
   const response = await fetch(url, {
     cache: 'no-store',
