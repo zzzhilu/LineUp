@@ -18,7 +18,7 @@ for arch in arm64 x86_64; do
   xcrun swiftc -swift-version 5 -target "$arch-apple-macos13.0" -parse-as-library -O helper/Mac/*.swift -o "$out/$arch"
 done
 lipo -create "$out/arm64" "$out/x86_64" -output "$app/Contents/MacOS/LineUpHelper"
-lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/LineUpHelper"
+lipo "$app/Contents/MacOS/LineUpHelper" -verify_arch arm64 x86_64
 codesign --force --sign - --entitlements helper/Entitlements.plist "$app"
 codesign --verify --strict --verbose "$app"
 ditto -c -k --keepParent "$app" "$out/LineUp-Helper-0.1.0.zip"
