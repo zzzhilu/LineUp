@@ -136,6 +136,16 @@ try {
     const v=document.querySelector('#video').getBoundingClientRect();
     return Math.abs(v.left+v.right-innerWidth)<2;
   });
+  // Also exercise opening an extracted review build from disk.
+  await page.goto(new URL('../dist/index.html',import.meta.url).href);
+  await page.locator('#videoInput').setInputFiles(files.slice(0,2));
+  await waitVideo();
+  await page.waitForFunction(()=>document.querySelector('#fpsIndicator option:checked').textContent.includes('原生 · 60'));
+  await page.keyboard.press('ArrowRight');
+  await verifyFrame(1);
+  await page.keyboard.press('Enter');
+  await waitVideo();
+  assert.equal(await page.innerText('#position'),'2 / 2');
   assert.deepEqual(errors,[]);
 } finally {
   await browser.close();

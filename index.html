@@ -6,12 +6,12 @@
   <meta name="theme-color" content="#141414">
   <meta name="description" content="LineUp 是給衝浪教練使用的本機優先影片分析、逐格標註與團練分類工具。">
   <!-- 每次上線部署時遞增此版本，已開啟的 LineUp 才能主動提示更新。 -->
-  <meta name="lineup-version" content="2026.12.17.4">
+  <meta name="lineup-version" content="2026.12.17.5">
   <title>LineUp｜衝浪教學影像分析</title>
-  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.12.17.4">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.12.17.4">
-  <link rel="manifest" href="manifest.webmanifest?v=2026.12.17.4">
-  <link rel="stylesheet" href="style.css?v=2026.12.17.4">
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.12.17.5">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.12.17.5">
+  <link rel="manifest" href="manifest.webmanifest?v=2026.12.17.5">
+  <link rel="stylesheet" href="style.css?v=2026.12.17.5">
 </head>
 <body>
   <section id="landing" class="landing">
@@ -44,13 +44,11 @@
 
     <div class="landing-shell">
       <header class="landing-brand" aria-label="LineUp">
-        <span class="brand-mark" aria-hidden="true">
-          <span class="brand-mark-line"></span>
-        </span>
+        <span class="brand-mark"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13c5 0 6-9 14-9 3 0 5 2 6 5-4-3-8-1-8 2s4 4 8 4M2 18c5 0 6-3 8-3s3 5 12 5"/></svg></span>
         <h1>LineUp</h1><span class="signature">SURF REVIEW</span>
       </header>
 
-      <p class="intro">選取本機影片，開始這一場的動作分析。</p>
+      <p class="intro">開啟整堂課的資料夾，或將影片拖到這裡。影片只在本機處理。</p>
       <div class="landing-actions" role="group" aria-label="開始影片分析">
         <button
           id="btnOpenSession"
@@ -219,8 +217,8 @@
           id="btnPresentation"
           class="topbar-button attention-button tooltip-bottom"
           type="button"
-          data-tooltip="切換教室簡報模式"
-          aria-label="切換教室簡報模式"
+          data-tooltip="收起工具和清單，放大影片（P）"
+          aria-label="收起工具和清單，放大影片（P）"
           aria-pressed="false"
         >簡報</button>
         <button id="openOptions" aria-label="檢討偏好" data-tooltip="檢討偏好與快捷鍵"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4h4v4H8zM13 10h4v4h-4zM6 16h4v4H6z"/></svg></button>
@@ -277,7 +275,7 @@
               class="tool-button tool-button-primary active tooltip-left"
               type="button"
               data-tool="scrub"
-              data-tooltip="按住畫面左右逐格"
+              data-tooltip="按住左鍵左右拖動，或按 ← → 逐格檢查"
               aria-label="逐格瀏覽模式，按住畫面向左右滑動"
               aria-pressed="true"
             >
@@ -304,7 +302,7 @@
               aria-pressed="false"
             >
               <span class="tool-code" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20 20 4M3 19h2v2H3zM19 3h2v2h-2z"/></svg></span>
-              <span>線</span>
+              <span>直線</span>
             </button>
             <button
               class="tool-button tool-button-secondary tooltip-left"
@@ -315,7 +313,7 @@
               aria-pressed="false"
             >
               <span class="tool-code" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20 20 4M10 4h10v10"/></svg></span>
-              <span>箭</span>
+              <span>箭頭</span>
             </button>
             <button
               class="tool-button tool-button-secondary tooltip-left"
@@ -326,7 +324,7 @@
               aria-pressed="false"
             >
               <span class="tool-code" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 19H3L16 4M12 19a9 9 0 0 0-3-7"/></svg></span>
-              <span>角</span>
+              <span>量角</span>
             </button>
             <button
               class="tool-button tool-button-secondary tooltip-left"
@@ -337,7 +335,7 @@
               aria-pressed="false"
             >
               <span class="tool-code" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h20M7 6h10M7 18h10"/></svg></span>
-              <span>平</span>
+              <span>水平</span>
             </button>
             <button
               class="tool-button tool-button-secondary tooltip-left"
@@ -348,7 +346,7 @@
               aria-pressed="false"
             >
               <span class="tool-code" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M6 7v10M18 7v10"/></svg></span>
-              <span>垂</span>
+              <span>垂直</span>
             </button>
           </div>
 
@@ -405,7 +403,7 @@
               id="btnUndo"
               class="rail-button tooltip-left"
               type="button"
-              data-tooltip="復原上一筆（Ctrl Z）"
+              data-tooltip="復原上一筆（Ctrl / ⌘ Z）"
               aria-label="復原上一筆標註，快捷鍵 Ctrl Z"
             >復原</button>
             <button
@@ -521,7 +519,7 @@
         <div class="decisions">
           <button id="undoDecision" data-tooltip="復原上一次分類（逐格模式 Ctrl / ⌘ Z）" aria-label="復原分類"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2"/></svg></button>
           <button id="btnStar" aria-pressed="false" data-tooltip="標記重點，方便課後回看（S）">☆ 重點 <kbd>S</kbd></button>
-          <button id="btnReject" aria-pressed="false" data-tooltip="排除交片，原檔不會被刪除（X）">淘汰 <kbd>X</kbd></button>
+          <button id="btnReject" aria-pressed="false" data-tooltip="淘汰不刪檔（X），可按復原分類">淘汰 <kbd>X</kbd></button>
           <button id="btnKeep" aria-pressed="false" data-tooltip="保留並前進下一支，稍後可再指派學員（Enter）">保留 <kbd>↵</kbd></button>
         </div>
       </div>
@@ -696,6 +694,7 @@
       <div class="status-bar">
         <span id="annotationCount">0 筆標註</span>
         <span id="frameAnnotationHint" class="attention-text hidden">此格有標註</span>
+        <span id="reviewNotice"></span>
         <span id="autosaveStatus" class="save-status">
           <span class="status-pip status-pip-green" aria-hidden="true"></span>
           已自動儲存
@@ -976,8 +975,8 @@
     <div id="tip" role="tooltip" class="hidden"></div>
   </main>
 
-  <script src="media-index.js?v=2026.12.17.4"></script>
-  <script src="app.js?v=2026.12.17.4"></script>
-  <script src="sketch.js?v=2026.12.17.4"></script>
+  <script src="media-index.js?v=2026.12.17.5"></script>
+  <script src="app.js?v=2026.12.17.5"></script>
+  <script src="sketch.js?v=2026.12.17.5"></script>
 </body>
 </html>

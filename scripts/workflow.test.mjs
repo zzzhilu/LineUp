@@ -194,3 +194,16 @@ test('same timestamp uses natural filename order',async()=>{
   let {ctx:c,a}=setup();await c.addFiles(['2','10','1'].map(n=>file(0,'wave'+n+'.mp4',10)));
   assert.equal(a.tabs[1].fileName,'wave2.mp4');
 });
+test('reopening a rejected clip from a different roster keeps it rejected and unassigned',async()=>{
+  const {ctx:c,a,load}=setup();
+  await load(2);
+  const other=c.createTab(file(8));
+  c.hydrateTab(other,{sessionId:'different',roster:Array(8).fill('舊名單'),assignments:[1],rejected:true});
+  c.restoreRoster([other]);
+  assert.equal(other.rejected,true);
+  assert.equal(other.assignments.length,0);
+  assert.equal(other.pendingNames[0],'舊名單');
+  a.tabs.push(other);
+  a.delivery=true;
+  assert.equal(c.buildOrganizationPlan().items.length,0);
+});

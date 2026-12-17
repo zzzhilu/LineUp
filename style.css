@@ -1,4 +1,4 @@
-/* LineUp — surf coach instrument panel. lineup-build:2026.12.17.4 */
+/* LineUp — surf coach instrument panel. lineup-build:2026.12.17.5 */
 :root {
   color-scheme: dark;
   --bg: #0b1014;
@@ -225,38 +225,6 @@ kbd {
   align-items: center;
   gap: 10px;
   padding: 4px;
-}
-
-.brand-mark {
-  position: relative;
-  display: grid;
-  width: 40px;
-  height: 40px;
-  flex: 0 0 auto;
-  border: 1px solid var(--orange);
-  place-items: center;
-}
-
-.brand-mark::before,
-.brand-mark::after,
-.brand-mark-line {
-  display: block;
-  width: 23px;
-  height: 1px;
-  background: var(--orange);
-  content: "";
-}
-
-.brand-mark::before {
-  transform: translateX(-5px);
-}
-
-.brand-mark-line {
-  transform: translateX(3px);
-}
-
-.brand-mark::after {
-  transform: translateX(-1px);
 }
 
 .landing h1 {
@@ -1373,8 +1341,7 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
 .landing { height:100dvh;background:radial-gradient(ellipse at 50% 90%,#18323a 0%,transparent 65%),var(--bg); }
 .landing-shell { width:min(780px,100%); }
 .landing-brand { padding:0;gap:14px; }
-.brand-mark { border:0;background:var(--green);border-radius:50%; }
-.brand-mark::before,.brand-mark::after,.brand-mark-line { background:#12322f;height:2px; }
+.brand-mark { display:flex;color:var(--green); }
 .landing h1 { font-size:36px; }
 .signature { letter-spacing:.23em; color:var(--muted);font-size:11px; align-self:end;padding-bottom:3px; }
 .intro { color:var(--muted);margin:0 0 16px;font-size:15px; }
@@ -1453,7 +1420,7 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
 #btnAddWave { margin:10px 0;width:100%;background:var(--orange-soft);color:var(--orange); }
 .wave-jump { flex:1;text-align:left; }
 .empty-state { font-size:13px;color:var(--dim); }
-.session-panel { grid-area:playlist; display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;border-left:1px solid var(--line); }
+.session-panel { grid-area:playlist; display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto;border-left:1px solid var(--line); }
 .session-panel-header { padding:6px 9px; }
 .session-panel-header h2 { font-size:15px;margin:0; }
 .session-panel-header .eyebrow { display:none; }
@@ -1468,7 +1435,8 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
 .played .session-index { color:var(--green); }
 .session-item-name,.session-item-meta { display:block; }
 .session-item-name { color:var(--text);font-size:13px; }
-.session-item-meta { font:10px var(--font-mono);margin-top:4px;color:var(--dim); }
+.session-open > span { min-width:0; }
+.session-item-meta { font:11px var(--font-mono);margin-top:4px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
 .session-close { min-height:34px;font-size:17px;padding:0; }
 .session-flags { grid-column:2;flex-wrap:wrap;gap:3px; }
 .session-flags:empty { display:none; }
@@ -1490,17 +1458,20 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
 #btnPlay { width:50px;color:#1c1209;background:var(--orange); }
 #btnPlay:hover { background:#ffb687; }
 .transport-row button { font:600 13px var(--font-mono); }
-.review-strip { gap:8px;padding:5px 10px;border-top:1px solid var(--line); }
+.review-strip { order:1;gap:8px;padding:5px 10px;border-top:1px solid var(--line); }
 #rosterList { flex:1;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));min-width:0;gap:4px; }
-.review-strip .roster-button { background:var(--panel-raised);padding:0 7px;color:var(--muted);gap:6px; }
+.review-strip .roster-button { justify-content:center;background:var(--panel-raised);padding:0 7px;color:var(--muted);gap:6px; }
 .roster-key { color:var(--roster-color);font:bold 12px var(--font-mono); }
 .roster-button:hover,.roster-button.assigned { color:white;background:var(--roster-soft);box-shadow:inset 0 0 0 1px var(--roster-color); }
 #btnKeep { background:var(--green-soft);color:var(--green); }
 #btnKeep[aria-pressed=true],#btnKeep:hover { background:var(--green);color:#0c2721; }
 #btnReject[aria-pressed=true],#btnReject:hover { background:var(--red-soft);color:var(--red); }
 #undoDecision { display:grid;place-items:center; }
-.status-bar { font-size:11px;color:var(--dim);gap:14px;padding:0 14px 5px;white-space:nowrap; }
+.status-bar { order:2;font-size:11px;color:var(--dim);gap:14px;padding:0 14px 5px;white-space:nowrap; }
 #currentAssignment { color:var(--text); }
+#reviewNotice { min-width:0;overflow:hidden;flex:1;text-align:center; }
+#reviewNotice .toast { display:block;position:static;border:0;color:var(--green);padding:0;background:none;overflow:hidden;text-overflow:ellipsis;max-width:100%;font:inherit; }
+#currentAssignment { max-width:42%; }
 #autosaveStatus { margin-left:auto; }
 #exitPresentation { display:none; }
 .presentation-mode { grid-template-rows:minmax(0,1fr) auto; }
@@ -1522,11 +1493,14 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
 #recipientSummary details div { white-space:pre-line;color:var(--muted);overflow-wrap:anywhere; }
 #pendingWarning { color:var(--orange); }
 .organize-dialog :is(p,small,button,span,code) { font-size:max(12px,.8rem); }
-#tip { position:fixed;z-index:500;max-width:min(310px,85vw);background:#edf5f4;color:#112029;
+#tip { overflow-wrap:anywhere;position:fixed;z-index:500;max-width:min(310px,85vw);background:#edf5f4;color:#112029;
   padding:8px 12px;font-size:13px;line-height:1.5;font-weight:550;pointer-events:none;box-shadow:0 4px 20px #0005;border-radius:10px; }
 #tip::after { content:"";position:absolute;width:9px;height:9px;left:var(--arrow);bottom:-4px;transform:rotate(45deg);background:inherit; }
 #tip.below::after { top:-4px;bottom:auto; }
-.toast { pointer-events:none;bottom:155px;border-radius:8px; }
+.toast { pointer-events:none;bottom:155px;border-radius:8px;overflow-wrap:anywhere; }
+@media (min-width:950px) and (max-width:1450px) {
+  .session-item-meta { font-size:10px; }
+}
 @media(max-width:1260px) {
   #videoMeta,.review-strip kbd,.fps-control>span { display:none; }
   .review-strip .roster-button { padding:0 4px;gap:3px; }
@@ -1564,7 +1538,6 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
   .tool-stack button { height:37px; }
   .tool-stack .tool-code { display:none; }
 }
-.session-panel { grid-template-rows:auto auto auto minmax(0,1fr) auto; }
 .sorting { display:flex;align-items:center;gap:5px;padding:0 9px 6px; }
 .sorting select { flex:1;min-width:0; }
 #skipped { color:var(--orange);white-space:nowrap; }

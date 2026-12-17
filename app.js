@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.4 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.5 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -313,7 +313,6 @@ function restoreRoster(tabs) {
       const names = tab.roster || loadRoster();
       tab.pendingNames = tab.assignments.map(i => names[i]);
       tab.assignments = [];
-      tab.rejected = false;
     }
     tab.sessionId = APP.sessionId;
     tab.roster = [...APP.roster];
@@ -541,7 +540,10 @@ function formatBytes(bytes) {
 function showToast(message, duration = 2800) {
   clearTimeout(APP._toastTimer);
   if (dom.organizeDialog.open) dom.organizeDialog.appendChild(dom.toast);
-  else document.body?.appendChild(dom.toast);
+  else if (duration <= 2000 && !dom.workspace.classList.contains('hidden') &&
+      !dom.workspace.classList.contains('presentation-mode') && window.innerHeight>600 && window.innerWidth>=950) {
+    $('#reviewNotice').appendChild(dom.toast);
+  } else document.body?.appendChild(dom.toast);
   dom.toast.textContent = message;
   dom.toast.classList.remove('hidden');
   APP._toastTimer = setTimeout(() => dom.toast.classList.add('hidden'), duration);
@@ -1164,6 +1166,8 @@ function cancelMediaInteractionState() {
     APP._timelineWasPlaying = false;
   }
   finishStageScrub(null, true);
+  clearTimeout(APP._stageScrubBadgeTimer);
+  dom.frameScrubBadge.classList.add('hidden');
 }
 
 async function activateTab(id) {
@@ -1276,9 +1280,9 @@ function renderSession() {
   const focusedTabId = focusedItem?.dataset.tabId || null;
   const focusedAction = document.activeElement?.classList?.contains('session-close') ? 'close' : 'open';
   const played = APP.tabs.filter((tab) => tab.played).length;
-  const unassigned = APP.tabs.filter((tab) => !tab.assignments.length && !tab.rejected).length;
+  const undecided = APP.tabs.filter(tab => !tab.kept && !tab.assignments.length && !tab.rejected).length;
   dom.sessionSummary.textContent = APP.tabs.length
-    ? `${APP.tabs.length} 支影片 · 已看 ${played} · 未分類 ${unassigned}`
+    ? `${APP.tabs.length} 支影片 · 已看 ${played} · 待決 ${undecided}`
     : '尚未載入場次';
   const ids=APP.tabs.map(t=>t.id).join('/');
   const structural=APP.listOrder!==ids;
@@ -1331,13 +1335,12 @@ function renderSession() {
     name.textContent = tab.fileName;
     const meta = document.createElement('span');
     meta.className = 'session-item-meta';
-    meta.textContent = `${tab.duration ? formatDuration(tab.duration) : '--:--'} · ${tab.fps}fps · ${formatBytes(tab.file.size)}`;
     const stamp = APP.sort==='capture' && tab.capturedAt;
     const date = new Date(stamp || tab.file.lastModified);
     const time = [date.getHours(),date.getMinutes(),date.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':');
-    meta.textContent = tab.problem || ((stamp ? '建 ' : '改 ')+ time+' · '+(tab.duration ? formatDuration(tab.duration) : '—')+' · '+formatBytes(tab.file.size));
+    meta.textContent = tab.problem || ((stamp ? '建 ' : '改 ')+ time+' · '+(tab.duration ? formatDuration(tab.duration) : '—')+' · '+formatBytes(tab.file.size).replace(' ',''));
     if (tab.problem) meta.classList.add('reject');
-    open.dataset.tooltip=tab.relativePath+' · '+(stamp ? '建立 ' : '修改 ')+date.toLocaleString();
+    open.dataset.tooltip=tab.relativePath+' · '+formatBytes(tab.file.size)+' · '+(stamp ? '建立 ' : '修改 ')+date.toLocaleString();
     body.append(name, meta);
 
     const flags = document.createElement('span');
@@ -1415,6 +1418,7 @@ function updateActiveUI() {
   const tab = getActiveTab();
   if (!tab) return;
   dom.activeFileName.textContent = tab.fileName;
+  dom.activeFileName.dataset.tooltip = tab.relativePath;
   dom.timeDuration.textContent = formatClock(tab.duration);
   refreshFPS(tab);
   updateSpeedUI();
@@ -2051,9 +2055,10 @@ function renderRoster() {
   APP.roster.forEach((name, index) => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `roster-button${tab?.assignments.includes(index) ? ' assigned' : ''}`;
-    button.setAttribute('aria-pressed', String(Boolean(tab?.assignments.includes(index))));
-    button.dataset.tooltip = `標給${name}（${index + 1}）；可複選`;
+    const assigned=Boolean(!tab?.rejected && tab?.assignments.includes(index));
+    button.className = `roster-button${assigned ? ' assigned' : ''}`;
+    button.setAttribute('aria-pressed', String(assigned));
+    button.dataset.tooltip = `指派給${name}（${index + 1}），可複選`;
     button.dataset.studentIndex = String(index + 1);
     const rosterColor = ROSTER_COLORS[index % ROSTER_COLORS.length];
     button.style.setProperty('--roster-color', rosterColor.color);
@@ -4532,6 +4537,7 @@ function updateTimelineFromPointer(event) {
   const usableWidth = Math.max(1, rect.width - (thumbRadius * 2));
   const percent = clamp(((event.clientX - rect.left - thumbRadius) / usableWidth) * 100, 0, 100);
   dom.timeline.value = String(percent);
+  dom.timeline.style.setProperty('--played',dom.timeline.value+'%');
   queueTimelineSeekFromValue();
 }
 
@@ -4900,9 +4906,9 @@ function queueTip(event) {
   hideTip();
   const onVideo = anchor === dom.stage;
   tipTimer = setTimeout(()=>{
-    if (!anchor.isConnected || APP._stageScrubbing || APP._timelineScrubbing || APP.isDrawing ||
+    if (!APP.preferences.hints || !anchor.isConnected || APP._stageScrubbing || APP._timelineScrubbing || APP.isDrawing ||
         APP._organizeRunning || dom.organizeDialog.open || $('#options').open ||
-        (onVideo && (APP.isPlaying || APP.currentTool !== 'scrub' || dom.workspace.classList.contains('presentation-mode')))) return;
+        (onVideo && (!getActiveTab() || getActiveTab().problem || getActiveTab().loading || APP.isPlaying || APP.currentTool !== 'scrub' || dom.workspace.classList.contains('presentation-mode')))) return;
     tip.textContent = onVideo ? '按住左鍵，左右拖動即可逐格檢查' : anchor.dataset.tooltip;
     const rect = anchor.getBoundingClientRect();
     if (!rect.width || !rect.height) return;

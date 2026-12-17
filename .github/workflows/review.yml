@@ -34,3 +34,9 @@ jobs:
           path: .qa/screens/*.png
           retention-days: 5
           if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LineUp-review
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error
