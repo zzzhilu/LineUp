@@ -17,6 +17,15 @@ try {
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
   page.setDefaultTimeout(8000);
   await page.goto('http://127.0.0.1:8080/');
+  for (const [width,height] of [[375,667],[1024,650],[1363,936]]) {
+    await page.setViewportSize({width,height});
+    const notice=page.locator('.browser-note');
+    assert.match(await notice.innerText(),/Chrome.*Edge[\s\S]*Safari.*CSV/);
+    const box=await notice.boundingBox();
+    const launch=await page.locator('#btnOpenSession').boundingBox();
+    assert.ok(box.x>=0 && box.x+box.width<=width && box.y>=0 && box.y+box.height<=launch.y && launch.y<height);
+    assert.ok(await page.locator('#landing').evaluate(e=>e.scrollWidth<=e.clientWidth));
+  }
   await page.screenshot({path:'.qa/screens/landing.png'});
   // Create one small, moving video locally and reuse its bytes for the rest of the playlist.
   const bytes=await page.evaluate(async()=>{

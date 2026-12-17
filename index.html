@@ -6,12 +6,12 @@
   <meta name="theme-color" content="#141414">
   <meta name="description" content="LineUp 是給衝浪教練使用的本機優先影片分析、逐格標註與團練分類工具。">
   <!-- 每次上線部署時遞增此版本，已開啟的 LineUp 才能主動提示更新。 -->
-  <meta name="lineup-version" content="2026.12.17.10">
+  <meta name="lineup-version" content="2026.12.18.1">
   <title>LineUp｜衝浪教學影像分析</title>
-  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.12.17.10">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.12.17.10">
-  <link rel="manifest" href="manifest.webmanifest?v=2026.12.17.10">
-  <link rel="stylesheet" href="style.css?v=2026.12.17.10">
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.12.18.1">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.12.18.1">
+  <link rel="manifest" href="manifest.webmanifest?v=2026.12.18.1">
+  <link rel="stylesheet" href="style.css?v=2026.12.18.1">
 </head>
 <body>
   <section id="landing" class="landing">
@@ -49,7 +49,17 @@
       </header>
 
       <p class="intro">開啟整堂課的資料夾，或將影片拖到這裡。影片只在本機處理。</p>
-      <div class="landing-actions" role="group" aria-label="開始影片分析">
+      <aside class="browser-note" aria-labelledby="browserAdvice">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2" y="3" width="20" height="14" rx="2.5"/>
+          <path d="M12 17v4m-4 0h8M8 10l2.5 2.5L16 7"/>
+        </svg>
+        <div>
+          <h2 id="browserAdvice">建議使用電腦版 <strong>Chrome</strong> 或 <strong>Edge</strong></h2>
+          <p id="safariLimit"><strong>Safari</strong> 可檢討影片、畫線和分類。交付時只能下載 CSV 清單，無法自動建立學員資料夾、複製或移動影片。</p>
+        </div>
+      </aside>
+      <div class="landing-actions" role="group" aria-label="開始影片分析" aria-describedby="browserAdvice safariLimit">
         <button
           id="btnOpenSession"
           class="launch-primary tooltip-bottom"
@@ -984,8 +994,8 @@
     <div id="tip" role="tooltip" class="hidden"></div>
   </main>
 
-  <script src="media-index.js?v=2026.12.17.10"></script>
-  <script src="app.js?v=2026.12.17.10"></script>
-  <script src="sketch.js?v=2026.12.17.10"></script>
+  <script src="media-index.js?v=2026.12.18.1"></script>
+  <script src="app.js?v=2026.12.18.1"></script>
+  <script src="sketch.js?v=2026.12.18.1"></script>
 </body>
 </html>
