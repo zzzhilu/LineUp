@@ -24,8 +24,17 @@ func rejects(_ block: () throws -> Void) throws {
         try JSONEncoder().encode(input).write(to:fixture)
         let plan = try Manifest.read(fixture)
         let engine = try Engine(root:root,storage:temp.appendingPathComponent("log"))
+        // Round-trip without existing metadata and across a fresh engine instance.
+        let clean = try engine.preview(plan)
+        try engine.apply(clean)
+        let reopened = try Engine(root:root,storage:temp.appendingPathComponent("log"))
+        try check(try reopened.canUndo(),"persistent journal")
+        try reopened.undo()
+        try withVideo(root,clip) { fd,_ in try check(try readTags(fd).isEmpty,"restore untagged file") }
         let user = ["客戶\n3","LineUp・舊標籤\n1"]
         try withVideo(root,clip) { fd,_ in try writeTags(fd,user) }
+        let inconsistent = Clip(path:clip.path,bytes:clip.bytes+1,modifiedMs:time,tags:[],slots:[])
+        try rejects { _ = try engine.preview(Manifest(format:input.format,version:1,sourceFolder:"課程",clips:[inconsistent])) }
         let first = try engine.preview(plan)
         try check(first.count == 1 && first[0].additions.count == 2 && first[0].removals.isEmpty,"preview")
         try engine.apply(first)
