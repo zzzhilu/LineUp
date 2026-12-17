@@ -21,7 +21,8 @@ try {
   assert.match(await page.innerText('#browserAdvice'),/無法自動建立/);
   await page.click('#downloadGuide summary');
   assert.match(await page.innerText('#landingGuide'),/專用資料夾/);
-  await page.locator('#videoInput').setInputFiles(['A','B','C'].map(n=>({name:n+'.mp4',mimeType:'video/mp4',buffer:bytes})));
+  const names=['A',...Array.from({length:59},(_,i)=>'B'+String(i+1).padStart(2,'0'))];
+  await page.locator('#videoInput').setInputFiles(names.map(n=>({name:n+'.mp4',mimeType:'video/mp4',buffer:bytes})));
   await page.waitForSelector('.session-item');
   await page.waitForFunction(()=>document.querySelector('#video').readyState>=2);
   await page.click('.roster-button[data-student-index="1"]');
@@ -55,6 +56,29 @@ try {
   await page.click('#listOnly');
   if(!downloads[3]) await page.waitForEvent('download');
   assert.match(downloads[3].suggestedFilename(),/交片清單.csv/);
+  await page.click('#btnCancelOrganize');
+  for(let i=1;i<names.length;i++){
+    await page.keyboard.press('ArrowDown');
+    await page.waitForFunction(n=>document.querySelector('#position').textContent===n+' / 60',i+1);
+    await page.keyboard.press('1');
+  }
+  await page.click('#deliver');
+  assert.match(await page.innerText('#deliverySize'),/60 支影片 → 61 份/);
+  await page.check('#confirmDownloads');
+  await page.click('#btnStartOrganize');
+  await page.waitForSelector('#btnStartOrganize[data-state=done]',{timeout:65000});
+  assert.match(await page.innerText('#organizeProgressTitle'),/61 \/ 61/);
+  await verify(4,'學員1_A.mp4');
+  await verify(5,'學員2_A.mp4');
+  for(let i=1;i<60;i++) await verify(5+i,'學員1_'+names[i]+'.mp4');
+  assert.equal(downloads.length,65);
+  await page.click('#btnStartOrganize');
+  await page.click('#deliver');
+  await page.check('#confirmDownloads');
+  await page.click('#btnStartOrganize');
+  await page.click('#stopDownloads');
+  await page.waitForSelector('#btnStartOrganize[data-state=done]');
+  assert.match(await page.innerText('#organizeProgressTitle'),/已停止/);
   assert.deepEqual(errors,[]);
   assert.deepEqual(external,[]);
   console.log('Local downloads verified',browser.browserType().name(),downloads.length);
