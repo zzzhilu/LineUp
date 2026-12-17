@@ -23,7 +23,7 @@ function setup(){
     appendChild(o){this.children.push(o);this.added++;}
     append(...items){items.forEach(x=>this.appendChild(x));}
     replaceChildren(...items){this.children=items;}
-    before(){} setAttribute(){} removeAttribute(){} querySelectorAll(){return [];}
+    replaceWith(){} before(){} setAttribute(){} removeAttribute(){} querySelectorAll(){return [];}
     querySelector(s){if(!nodes.has(s))nodes.set(s,new Element());return nodes.get(s);}
     createElement(){return new Element();}
     pause(){this.paused=true;}
@@ -60,7 +60,7 @@ test('60 clips, actual organization path with memory-only output',async t=>{
   await c.activateTab(a.tabs[35].id);
   assert.equal(a.tabs.filter(x=>x.objectURL).length,3);
   const before=get('#sessionList').added;
-  c.toggleStarred();t.diagnostic('Rows appended by one S = '+(get('#sessionList').added-before));
+  c.toggleStarred();assert.equal(get("#sessionList").added,before);t.diagnostic('Rows appended by one S = '+(get('#sessionList').added-before));
   t.diagnostic('Outstanding one-shot video error listeners after two successful loads = '+a.video.handlers.error.filter(x=>x.once).length);
   a.tabs.forEach((x,i)=>Object.assign(x,{assignments:i<10?[0]:i<12?[0,1]:[],starred:i>=12&&i<20,rejected:i>=20&&i<50}));
   c.putPersistedRecord=async()=>true;
@@ -86,9 +86,9 @@ test('verification stops removal if same-size destination data differ',async()=>
   c.verifyAndRemoveOriginal=async()=>{removed=true;};
   await assert.rejects(c.removeOriginalWithRetry(item),/內容驗證失敗/);assert.equal(removed,false);
 });
-test('130 clips capped at 128, then full batch misreported as duplicate',async t=>{
+test('130 clips capped at 128, then a full batch reports overflow',async t=>{
   let {ctx:c,a,load,get}=setup();await load(130);assert.equal(a.tabs.length,128);
-  await c.addFiles([file(135)]);t.diagnostic(get('#toast').textContent);
+  await c.addFiles([file(135)]);assert.match(get("#toast").textContent,/超限/);
   assert.equal(a.tabs.length,128);
 });
 test('default step of unlabelled 60 fps source', async t=>{
@@ -177,4 +177,12 @@ test('old or mismatched roster is quarantined instead of delivering by slot',asy
   const t=c.createTab(file(5));c.hydrateTab(t,{assignments:[0],roster:Array(8).fill('other'),sessionId:'foreign'});
   c.restoreRoster([t]);a.tabs.push(t);a.delivery=true;
   assert.equal(c.buildOrganizationPlan().totalCopies,0);assert.deepEqual([...t.pendingNames],['other']);
+});
+test('appended older clip should appear first in chronological mode',async()=>{
+  let {ctx:c,a,load}=setup();await load(60);await c.addFiles([file(0,'EARLY.mp4',10)]);
+  assert.equal(a.tabs[0].fileName,'EARLY.mp4');
+});
+test('same timestamp uses natural filename order',async()=>{
+  let {ctx:c,a}=setup();await c.addFiles(['2','10','1'].map(n=>file(0,'wave'+n+'.mp4',10)));
+  assert.equal(a.tabs[1].fileName,'wave2.mp4');
 });

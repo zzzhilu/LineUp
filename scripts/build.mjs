@@ -6,6 +6,7 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const outputDirectory = path.join(projectRoot, 'dist');
 const publicAssets = [
   '_headers',
+  'media-index.js',
   'app.js',
   'apple-touch-icon.png',
   'favicon.png',

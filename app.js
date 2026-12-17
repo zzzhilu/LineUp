@@ -1,8 +1,8 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.2 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.3 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
-const COMMON_FPS = [24, 25, 30, 50, 60, 120, 240];
+const COMMON_FPS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 119.88, 120, 240];
 const ROSTER_COLORS = [
   { color: '#E69F00', soft: 'rgba(230, 159, 0, .17)' },
   { color: '#56B4E9', soft: 'rgba(86, 180, 233, .17)' },
@@ -48,6 +48,10 @@ window.APP = {
   roster: defaultRoster(),
   history: [],
   delivery: false,
+  sort: 'modified',
+  batchFPS: null,
+  skipped: [],
+  playlist: new Map(),
   preferences: loadReviewPreferences(),
   sessionId: newSessionId(),
   globalAudio: loadGlobalAudioPreference(),
@@ -493,6 +497,7 @@ function normalizeFileSource(input) {
 function guessFPS(name) {
   const normalized = String(name || '').toLowerCase();
   for (const fps of [...COMMON_FPS].reverse()) {
+    if (!Number.isInteger(fps)) continue;
     const pattern = new RegExp(`(?:^|[^0-9])${fps}(?:fps|p)(?:[^0-9]|$)`);
     if (pattern.test(normalized)) return fps;
   }
@@ -762,7 +767,7 @@ function isLineUpOutputDirectory(name) {
 
 async function collectDirectoryVideoSources(rootDirectoryHandle) {
   const sources = [];
-
+  sources.errors = [];
   async function walk(directoryHandle, parentPath = '') {
     for await (const [name, handle] of directoryHandle.entries()) {
       const relativeFromRoot = normalizeRelativePath(
@@ -770,12 +775,15 @@ async function collectDirectoryVideoSources(rootDirectoryHandle) {
       );
       if (handle.kind === 'directory') {
         if (isLineUpOutputDirectory(name)) continue;
-        await walk(handle, relativeFromRoot);
+        try { await walk(handle, relativeFromRoot); }
+        catch { sources.errors.push(relativeFromRoot + ' · 資料夾無法讀取'); }
         continue;
       }
       if (handle.kind !== 'file') continue;
       if (!VIDEO_EXTENSIONS.has(fileExtension(name))) continue;
-      const file = await handle.getFile();
+      let file;
+      try { file = await handle.getFile(); }
+      catch { sources.errors.push(relativeFromRoot + ' · 無法讀取'); continue; }
       if (!isVideoFile(file)) continue;
       sources.push({
         file,
@@ -869,58 +877,113 @@ function createTab(input) {
   };
 }
 
-async function addFiles(
+const naturalNames = new Intl.Collator('zh-Hant',{numeric:true,sensitivity:'base'});
+const compareNames = (a,b) => naturalNames.compare(a.file.name,b.file.name)
+  || naturalNames.compare(a.relativePath,b.relativePath) || a.relativePath.localeCompare(b.relativePath);
+function compareClips(a,b) {
+  if (APP.sort === 'name') return compareNames(a,b);
+  const stamp = x => (APP.sort === 'capture' && x.capturedAt) || x.file.lastModified;
+  return stamp(a)-stamp(b) || compareNames(a,b);
+}
+async function inspectDates(tabs) {
+  let next = 0;
+  // Limit random reads on removable storage. Preserve list order while scanning.
+  await Promise.all(Array.from({length:Math.min(tabs.length,4)},async()=>{
+    while (next<tabs.length) {
+      const tab=tabs[next++];
+      if (tab.capturedAt===undefined) tab.capturedAt=await window.LineUpMedia.creationTime(tab.file);
+    }
+  }));
+}
+async function resort() {
+  const selector = $('#sortClips');
+  selector.disabled = true;
+  APP.sort = selector.value;
+  try {
+    if (APP.sort === 'capture') {
+      showToast('正在讀取影片建立時間…');
+      await inspectDates([...APP.tabs]);
+      showToast('使用容器建立時間 · '+APP.tabs.filter(t=>!t.capturedAt).length+' 支改用修改時間');
+    }
+    APP.tabs.sort(compareClips);
+    enforceMemoryWindow();
+    renderSession(); updateTriageUI(); followActive();
+  } finally { selector.disabled=false; }
+}
+let importQueue = Promise.resolve();
+function addFiles(fileList, options) {
+  const snapshot = Array.from(fileList);
+  snapshot.errors = fileList.errors || [];
+  importQueue = importQueue.then(()=>appendFiles(snapshot,options))
+    .catch(e=>showToast('加入影片失敗 · '+e.message,5000));
+  return importQueue;
+}
+async function appendFiles(
   fileList,
   { openSession = false, rootDirectoryHandle = null } = {}
 ) {
   const sources = [...fileList]
     .map(normalizeFileSource)
-    .filter((source) => isVideoFile(source.file));
+    .filter(source => isVideoFile(source.file) && !source.file.name.startsWith('._')
+      && !source.relativePath.split('/').slice(1,-1).some(isLineUpOutputDirectory));
+  if (!APP.tabs.length) APP.skipped = [];
+  APP.skipped.push(...fileList.errors);
   if (!sources.length) {
     showToast('找不到可開啟的影片檔。');
     return;
   }
 
   const seen = new Set(APP.tabs.map((tab) => tab.key));
-  const unique = sources
-    .sort((a, b) =>
-      (a.file.lastModified - b.file.lastModified) ||
-      a.file.name.localeCompare(b.file.name, 'zh-Hant')
-    )
-    .filter((source) => {
-      const key = fileKey(source.file, source.relativePath);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, Math.max(0, MAX_TABS - APP.tabs.length));
-
+  if (APP.sort === 'capture') await inspectDates(sources);
+  let duplicate=0, overflow=0;
+  const unique=[];
+  for (const source of sources.sort(compareClips)) {
+    const key=fileKey(source.file,source.relativePath);
+    if (seen.has(key)) { duplicate++;continue; }
+    seen.add(key);
+    if (unique.length+APP.tabs.length>=MAX_TABS) {
+      overflow++;
+      APP.skipped.push(source.relativePath+' · 超過 '+MAX_TABS+' 支上限');
+    } else unique.push(source);
+  }
+  const message = '已加入 '+unique.length+' 支' + (duplicate ? ' · 重複 '+duplicate : '')
+    + (overflow ? ' · 超限 '+overflow : '') + (fileList.errors.length ? ' · 無法讀取 '+fileList.errors.length : '');
   if (!unique.length) {
-    showToast('這些影片已經在場次中。');
+    renderSession();
+    showToast(message,4800);
     return;
   }
 
   const tabs = await Promise.all(unique.map(async (source) => {
     const tab = createTab(source);
     hydrateTab(tab, await readPersistedState(tab.key));
+    tab.capturedAt = source.capturedAt;
+    if (APP.tabs.length && APP.batchFPS) {
+      tab.fps=APP.batchFPS;
+      tab.fpsMode='manual';
+    }
     return tab;
   }));
 
   if (!APP.tabs.length) {
+    APP.batchFPS = null;
     APP.sourceDirectoryHandle = rootDirectoryHandle || null;
     APP.sourceDirectoryName = rootDirectoryHandle?.name || '';
   }
+  const active=getActiveTab();
   restoreRoster(tabs);
   APP.tabs.push(...tabs);
+  APP.tabs.sort(compareClips);
   dom.landing.classList.add('hidden');
   dom.workspace.classList.remove('hidden');
-  renderTabs();
-  renderSession();
-
-  await activateTab(tabs[0].id);
-  if (APP.tabs.length === tabs.length) setSessionPanel(window.innerWidth >= 1450 && tabs.length > 1);
-  if (sources.length > unique.length) showToast(`已加入 ${unique.length} 支影片；重複或超過上限的檔案已略過。`);
-  else showToast(`已加入 ${unique.length} 支影片。`);
+  if (!active) {
+    await activateTab(APP.tabs[0].id);
+    setSessionPanel(window.innerWidth>=1450 && tabs.length>1);
+  } else {
+    enforceMemoryWindow();
+    renderSession(); updateTriageUI(); followActive();
+  }
+  showToast(message,overflow || fileList.errors.length ? 5200 : 2000);
 }
 
 function releaseTabMemory(tab) {
@@ -995,6 +1058,7 @@ async function activateTab(id) {
   renderSession();
   updateActiveUI();
   if (window.innerWidth < 950) setSessionPanel(false);
+  followActive();
   updateStageInteraction();
 
 
@@ -1028,6 +1092,7 @@ function closeTab(id) {
   persistTab(tab);
   releaseTabMemory(tab);
   APP.tabs.splice(index, 1);
+  APP.history = APP.history.filter(entry => entry.id !== id);
 
   if (!APP.tabs.length) {
     cancelMediaInteractionState();
@@ -1046,6 +1111,7 @@ function closeTab(id) {
     activateTab(APP.tabs[Math.min(index, APP.tabs.length - 1)].id);
   } else {
     enforceMemoryWindow();
+    updateTriageUI();
   }
 
   renderTabs();
@@ -1054,6 +1120,17 @@ function closeTab(id) {
 
 function renderTabs() {
   // The right-side playlist is the single source of truth for open videos.
+}
+
+function followActive() {
+  if (dom.sessionPanel.classList.contains('hidden')) return;
+  requestAnimationFrame(()=>{
+    const row=APP.playlist.get(APP.activeTabId)?.item;
+    if (!row || !dom.sessionList.clientHeight) return;
+    const list=dom.sessionList.getBoundingClientRect(), r=row.getBoundingClientRect();
+    if (r.top < list.top) dom.sessionList.scrollTop -= list.top-r.top;
+    else if (r.bottom > list.bottom) dom.sessionList.scrollTop += r.bottom-list.bottom;
+  });
 }
 
 function renderSession() {
@@ -1065,7 +1142,15 @@ function renderSession() {
   dom.sessionSummary.textContent = APP.tabs.length
     ? `${APP.tabs.length} 支影片 · 已看 ${played} · 未分類 ${unassigned}`
     : '尚未載入場次';
-  dom.sessionList.replaceChildren();
+  const ids=APP.tabs.map(t=>t.id).join('/');
+  const structural=APP.listOrder!==ids;
+  if (structural) {
+    APP.listOrder=ids;
+    APP.playlist.clear();
+    dom.sessionList.replaceChildren();
+  }
+  $('#skipped').textContent = '略過 '+APP.skipped.length;
+  $('#skipped').classList.toggle('hidden',!APP.skipped.length);
 
   if (!APP.tabs.length) {
     const empty = document.createElement('p');
@@ -1076,6 +1161,11 @@ function renderSession() {
   }
 
   APP.tabs.forEach((tab, index) => {
+    const prior=APP.playlist.get(tab.id);
+    const fingerprint=JSON.stringify([tab.id===APP.activeTabId,tab.played,tab.fileName,tab.duration,tab.fps,
+      tab.fpsMode,tab.kept,tab.rejected,tab.starred,tab.pendingNames,tab.problem,APP.sort,tab.capturedAt,
+      tab.assignments.map(i=>[i,APP.roster[i]])]);
+    if (prior?.fingerprint===fingerprint) return;
     const item = document.createElement('div');
     item.className = [
       'session-item',
@@ -1094,7 +1184,8 @@ function renderSession() {
 
     const number = document.createElement('span');
     number.className = 'session-index';
-    number.textContent = tab.played ? 'OK' : String(index + 1).padStart(2, '0');
+    number.textContent = String(index + 1).padStart(2, '0');
+    number.dataset.tooltip = tab.played ? '已看' : '尚未播放滿兩秒';
 
     const body = document.createElement('span');
     const name = document.createElement('span');
@@ -1103,6 +1194,12 @@ function renderSession() {
     const meta = document.createElement('span');
     meta.className = 'session-item-meta';
     meta.textContent = `${tab.duration ? formatDuration(tab.duration) : '--:--'} · ${tab.fps}fps · ${formatBytes(tab.file.size)}`;
+    const stamp = APP.sort==='capture' && tab.capturedAt;
+    const date = new Date(stamp || tab.file.lastModified);
+    const time = [date.getHours(),date.getMinutes(),date.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':');
+    meta.textContent = tab.problem || ((stamp ? '建 ' : '改 ')+ time+' · '+(tab.duration ? formatDuration(tab.duration) : '—')+' · '+formatBytes(tab.file.size));
+    if (tab.problem) meta.classList.add('reject');
+    open.dataset.tooltip=tab.relativePath+' · '+(stamp ? '建立 ' : '修改 ')+date.toLocaleString();
     body.append(name, meta);
 
     const flags = document.createElement('span');
@@ -1152,10 +1249,12 @@ function renderSession() {
     close.addEventListener('click', () => closeTab(tab.id));
 
     item.append(open, close);
-    dom.sessionList.appendChild(item);
+    if (prior) prior.item.replaceWith(item);
+    else dom.sessionList.appendChild(item);
+    APP.playlist.set(tab.id,{item,fingerprint});
   });
 
-  if (focusedTabId) {
+  if (focusedTabId && !document.activeElement?.closest?.('.session-item')) {
     requestAnimationFrame(() => {
       if (!dom.sessionPanel.getClientRects().length) return;
       const item = dom.sessionList.querySelector(`[data-tab-id="${focusedTabId}"]`);
@@ -1170,6 +1269,7 @@ function setSessionPanel(open) {
   dom.workspace.classList.toggle('has-list',shouldOpen);
   dom.sessionPanel.classList.toggle('hidden', !shouldOpen);
   dom.btnSession.setAttribute('aria-expanded', String(shouldOpen));
+  if (shouldOpen) followActive();
 }
 
 /* Player and timeline */
@@ -1180,7 +1280,7 @@ function updateActiveUI() {
   dom.timeDuration.textContent = formatClock(tab.duration);
   dom.fpsIndicator.value = tab.fpsMode === 'manual' ? String(tab.fps) : 'auto';
   const autoOption = dom.fpsIndicator.querySelector('option[value="auto"]');
-  if (autoOption) autoOption.textContent = `自動 · ${tab.fps}`;
+  if (autoOption) autoOption.textContent = '推估 · '+guessFPS(tab.fileName);
   dom.videoMeta.textContent = [
     tab.width && tab.height ? `${tab.width}×${tab.height}` : null,
     `${tab.fps}fps`,
@@ -1813,6 +1913,16 @@ function undoDecision() {
 }
 function renderRoster() {
   const tab = getActiveTab();
+  if (APP.rosterControls && APP.rosterLabels===JSON.stringify(APP.roster)) {
+    APP.rosterControls.forEach((button,i)=>{
+      const assigned=Boolean(!tab?.rejected && tab?.assignments.includes(i));
+      button.classList.toggle('assigned',assigned);
+      button.setAttribute('aria-pressed',String(assigned));
+    });
+    return;
+  }
+  APP.rosterControls=[];
+  APP.rosterLabels=JSON.stringify(APP.roster);
   dom.rosterList.replaceChildren();
   APP.roster.forEach((name, index) => {
     const button = document.createElement('button');
@@ -1833,6 +1943,7 @@ function renderRoster() {
     label.textContent = name;
     button.append(key, label);
     button.addEventListener('click', () => toggleAssignment(index));
+    APP.rosterControls.push(button);
     dom.rosterList.appendChild(button);
   });
 }
@@ -4137,6 +4248,22 @@ dom.colorPalette.addEventListener('click', (event) => {
   window.requestAnnotationRender?.();
 });
 
+$('#sortClips').addEventListener('change',resort);
+$('#skipped').addEventListener('click',()=>alert(APP.skipped.join('\n')));
+$('#applyFPS').addEventListener('click',()=>{
+  const tab=getActiveTab();
+  if (!tab) return;
+  const fps=tab.fpsMode==='manual' ? tab.fps : null;
+  if (!confirm('將 '+APP.tabs.length+' 支影片改為'+(fps ? fps+' fps' : '自動判讀')+'？會取代單片設定。')) return;
+  APP.batchFPS=fps;
+  for (const clip of APP.tabs) {
+    clip.fpsMode=fps ? 'manual' : 'auto';
+    clip.fps=fps || guessFPS(clip.fileName);
+    schedulePersist(clip);
+  }
+  renderSession();updateActiveUI();
+  showToast('已套用整場幀率');
+});
 dom.fpsIndicator.addEventListener('change', () => {
   const tab = getActiveTab();
   if (!tab) return;
@@ -4147,8 +4274,10 @@ dom.fpsIndicator.addEventListener('change', () => {
     tab.fpsMode = 'manual';
     tab.fps = Number(dom.fpsIndicator.value);
   }
+  renderSession();
   updateActiveUI();
   schedulePersist(tab);
+  dom.fpsIndicator.blur?.();
 });
 
 dom.stage.addEventListener('pointerdown', beginStageScrub, { passive: false });
