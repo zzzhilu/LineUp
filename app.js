@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.8 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.9 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -968,6 +968,7 @@ async function appendFiles(
 
   if (!APP.tabs.length) {
     APP.batchFPS = null;
+    APP.lastOrganizationReport = null;
     APP.sourceDirectoryHandle = rootDirectoryHandle || null;
     APP.sourceDirectoryName = rootDirectoryHandle?.name || '';
   }
@@ -2682,11 +2683,11 @@ function openOrganizationDialog(delivery = false) {
   requestAnimationFrame(() => (APP.delivery ? $('#recipient') : dom.organizeModeFolder).focus({ preventScroll:true }));
 }
 
-async function resetSessionAfterOrganization() {
+async function resetSessionAfterOrganization({alreadySaved = false} = {}) {
   stopPlayTracker();
   cancelMediaInteractionState();
   try {
-    await flushSessionPersistence();
+    if (!alreadySaved) await flushSessionPersistence();
   } catch {
     // Organized destination aliases were already persisted before any source removal.
   }
@@ -3927,7 +3928,7 @@ async function checkForPWAUpdate({ force = false, announce = false } = {}) {
 async function persistBeforePWAUpdate() {
   await flushSessionPersistence();
   if (APP.tabs.length) {
-    showToast('更新後會重新載入；請重新選取本機影片，標註與分類會保留。', 5000);
+    showToast('更新後會嘗試接續檢討，必要時請重新連接影片。', 5000);
   }
 }
 
@@ -4873,6 +4874,10 @@ window.addEventListener('beforeunload', (event) => {
     event.preventDefault();
     event.returnValue = '';
   }
+});
+window.addEventListener('pagehide', event => {
+  if (event.persisted) return;
+  checkpointReview();
   clearInterval(APP._pwaCheckTimer);
   clearTimeout(APP._wheelNavigationResetTimer);
   cancelMediaInteractionState();
@@ -4932,4 +4937,166 @@ $('#hideWaves').addEventListener('click',()=>showWaves(false));
 
 renderRoster();
 updateTriageUI();
+// Refresh shortcuts stay in the live session, including unsaved drawing gestures.
+const resumeKey = 'lineup-resume-v1';
+window.addEventListener('keydown', event => {
+  if (!APP.tabs.length || event.altKey || event.isComposing) return;
+  if (event.key !== 'F5' && !(event.code === 'KeyR' && (event.ctrlKey || event.metaKey))) return;
+  event.preventDefault();
+  if (!event.repeat) showToast('已保留目前畫面。要結束檢討，請按左上角「回到首頁」。');
+}, true);
+
+function forgetResume() {
+  try { sessionStorage.removeItem(resumeKey); } catch { /* Storage can be disabled. */ }
+}
+
+function checkpointReview() {
+  const active = getActiveTab();
+  if (!active || APP._organizeRunning || APP.lastOrganizationReport?.sessionResetRequired) return;
+  if (!active.loading && !active.problem) active.currentTime = dom.video.currentTime;
+  const token = newSessionId();
+  const checkpoint = {
+    token, activeKey: active.key, time: active.currentTime, name: active.fileName,
+    sort: APP.sort, batchFPS: APP.batchFPS, keys: APP.tabs.map(tab => tab.key),
+    records: APP.tabs.map(serializableTab)
+  };
+  // The tab stores only metadata. Keep an exact copy of recent edits even if
+  // the browser interrupts an IndexedDB write during navigation.
+  try {
+    sessionStorage.setItem(resumeKey, JSON.stringify(checkpoint));
+  } catch {
+    delete checkpoint.records;
+    try { sessionStorage.setItem(resumeKey, JSON.stringify(checkpoint)); } catch { return; }
+  }
+  const sources = APP.tabs.map(tab => ({...normalizeFileSource(tab), proxy:tab.proxy}));
+  try {
+    navigator.serviceWorker?.controller?.postMessage({type:'HOLD_REVIEW', token, sources});
+  } catch { /* Reconnect with the original folder if structured cloning fails. */ }
+}
+
+function takeReview(token) {
+  const worker = navigator.serviceWorker?.controller;
+  if (!worker) return Promise.resolve([]);
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const finish = sources => {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(sources);
+    };
+    const timer = setTimeout(() => finish([]), 2500);
+    channel.port1.onmessage = event => finish(event.data || []);
+    try {
+      worker.postMessage({type:'TAKE_REVIEW', token}, [channel.port2]);
+    } catch { finish([]); }
+  });
+}
+
+async function resumeReview() {
+  let saved;
+  try { saved = JSON.parse(sessionStorage.getItem(resumeKey)); } catch { return; }
+  if (!saved?.keys?.length || performance.getEntriesByType('navigation')[0]?.type !== 'reload') {
+    forgetResume();
+    return;
+  }
+  const dialog = $('#resumeDialog');
+  const status = $('#resumeText');
+  const controls = $('#resumeControls');
+  const sources = new Map();
+  const expected = new Set(saved.keys);
+  const records = new Map(saved.records?.map(record => [record.key,record]));
+  const label = saved.name + ' · ' + formatClock(saved.time);
+  status.textContent = label;
+  dom.landing.classList.add('hidden');
+  dialog.oncancel = event => event.preventDefault();
+  dialog.showModal();
+  let busy = false;
+  async function reconnect(files) {
+    if (busy || !dialog.open) return;
+    busy = true;
+    controls.classList.add('hidden');
+    try {
+      for (const entry of files) {
+        const source = normalizeFileSource(entry);
+        const key = fileKey(source.file, source.relativePath);
+        if (expected.has(key)) sources.set(key, {...source, proxy:entry.proxy});
+      }
+      if (sources.size !== expected.size) {
+        status.textContent = label + '。已找回 ' + sources.size + ' / ' + expected.size +
+          ' 支，請重新選取原資料夾或影片以繼續。';
+        return;
+      }
+      const tabs = await Promise.all(saved.keys.map(async key => {
+        const source = sources.get(key);
+        const tab = createTab(source);
+        tab.proxy = source.proxy;
+        hydrateTab(tab, records.get(key) || await readPersistedState(key));
+        return tab;
+      }));
+      const active = tabs.find(tab => tab.key === saved.activeKey) || tabs[0];
+      active.currentTime = saved.time;
+      APP.sort = saved.sort;
+      $('#sortClips').value = APP.sort;
+      if (APP.sort === 'capture') await inspectDates(tabs);
+      APP.batchFPS = saved.batchFPS;
+      APP.sourceDirectoryHandle = tabs.find(tab => tab.rootDirectoryHandle)?.rootDirectoryHandle || null;
+      APP.sourceDirectoryName = APP.sourceDirectoryHandle?.name || '';
+      restoreRoster(tabs);
+      APP.tabs = tabs;
+      dom.workspace.classList.remove('hidden');
+      await activateTab(active.id);
+      dialog.close();
+      forgetResume();
+      showToast('已接續上次檢討 · ' + label, 2000);
+    } catch {
+      status.textContent = '讀取失敗，請重新連接原資料夾。';
+    } finally {
+      busy = false;
+      controls.classList.remove('hidden');
+    }
+  }
+  for (const id of ['resumeFolder','resumeFiles']) {
+    const input = $('#'+id);
+    input.onchange = () => {
+      const files = Array.from(input.files);
+      input.value = '';
+      void reconnect(files);
+    };
+  }
+  $('#resumeHome').onclick = () => {
+    if (busy || !confirm('結束這次檢討，回到首頁？')) return;
+    forgetResume();
+    dialog.close();
+    dom.landing.classList.remove('hidden');
+  };
+  await reconnect(await takeReview(saved.token));
+}
+
+let returningHome = false;
+$('#returnHome').addEventListener('click', async () => {
+  if (returningHome || APP._organizeRunning || APP._organizationPreparing) return;
+  if (!confirm('儲存本次檢討並回到首頁？')) return;
+  returningHome = true;
+  dom.video.pause();
+  dom.workspace.inert = true;
+  try {
+    await importQueue;
+    await flushSessionPersistence();
+    await resetSessionAfterOrganization({alreadySaved:true});
+    APP.lastOrganizationReport = null;
+    forgetResume();
+    setTool('scrub');
+    showWaves(false);
+    dom.btnOpenSession.focus();
+  } catch {
+    showToast('儲存失敗，已保留目前畫面。請先匯出分析資料。', 5000);
+  } finally {
+    dom.workspace.inert = false;
+    returningHome = false;
+  }
+});
+
+$('#chooseResumeFolder').onclick = () => $('#resumeFolder').click();
+$('#chooseResumeFiles').onclick = () => $('#resumeFiles').click();
 setupPWA();
+void resumeReview();
