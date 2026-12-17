@@ -161,6 +161,17 @@ try {
   assert.match(await page.innerText('#deliverySize'),/2 份/);
   await page.screenshot({path:'.qa/screens/delivery.png'});
   await page.click('#btnCancelOrganize');
+  await page.locator('.session-item-name').first().click();
+  await waitVideo();
+  assert.equal(await page.innerText('#position'),'1 / 60');
+  await page.locator('.session-open').first().focus();
+  await page.keyboard.press('Space');
+  await page.waitForFunction(()=>!document.querySelector('#video').paused);
+  await page.locator('#btnReject').focus();
+  await page.keyboard.press('Space');
+  await page.waitForFunction(()=>document.querySelector('#video').paused);
+  assert.equal(await page.innerText('#position'),'1 / 60');
+  assert.equal(await page.getAttribute('#btnReject','aria-pressed'),'false');
   await page.click('#openOptions');
   await page.uncheck('[data-pref="hints"]');
   await page.click('#options .apply');

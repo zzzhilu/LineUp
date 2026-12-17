@@ -4760,7 +4760,16 @@ document.addEventListener('keydown', (event) => {
     target?.closest('input, textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]')
   );
   if (dom.workspace.classList.contains('hidden') || event.isComposing || event.defaultPrevented ||
-      dom.organizeDialog?.open || APP._organizeRunning || editingTarget || event.altKey || $('#rosterDialog').open || $('#options').open) return;
+      dom.organizeDialog?.open || APP._organizeRunning || event.altKey || $('#rosterDialog').open ||
+      $('#options').open || $('#resumeDialog')?.open) return;
+  // Playlist redraws can refocus the open button. Space belongs to the player.
+  if (event.code === 'Space' && !event.ctrlKey && !event.metaKey &&
+      (!editingTarget || target?.matches('input[type="range"], select'))) {
+    event.preventDefault();
+    if (!event.repeat) togglePlay();
+    return;
+  }
+  if (editingTarget) return;
   if (event.ctrlKey || event.metaKey) {
     if (event.code === 'KeyZ' && !event.repeat && !event.shiftKey) {
       event.preventDefault();
@@ -4795,17 +4804,13 @@ document.addEventListener('keydown', (event) => {
     return;
   }
 
-  if (target?.closest('button') && ['Space','Enter'].includes(event.code)) return;
+  if (target?.closest('button') && event.code === 'Enter') return;
 
   switch (event.code) {
     case 'Enter':
     case 'NumpadEnter':
       event.preventDefault();
       if (toggleCommand) keepAndNext();
-      break;
-    case 'Space':
-      event.preventDefault();
-      if (toggleCommand) togglePlay();
       break;
     case 'ArrowLeft':
       event.preventDefault();
