@@ -6,12 +6,12 @@
   <meta name="theme-color" content="#141414">
   <meta name="description" content="LineUp 是給衝浪教練使用的本機優先影片分析、逐格標註與團練分類工具。">
   <!-- 每次上線部署時遞增此版本，已開啟的 LineUp 才能主動提示更新。 -->
-  <meta name="lineup-version" content="2026.12.17.1">
+  <meta name="lineup-version" content="2026.12.17.2">
   <title>LineUp｜衝浪教學影像分析</title>
-  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.12.17.1">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.12.17.1">
-  <link rel="manifest" href="manifest.webmanifest?v=2026.12.17.1">
-  <link rel="stylesheet" href="style.css?v=2026.12.17.1">
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.12.17.2">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.12.17.2">
+  <link rel="manifest" href="manifest.webmanifest?v=2026.12.17.2">
+  <link rel="stylesheet" href="style.css?v=2026.12.17.2">
 </head>
 <body>
   <section id="landing" class="landing">
@@ -47,9 +47,10 @@
         <span class="brand-mark" aria-hidden="true">
           <span class="brand-mark-line"></span>
         </span>
-        <h1>LineUp</h1>
+        <h1>LineUp</h1><span class="signature">SURF REVIEW</span>
       </header>
 
+      <p class="intro">選取本機影片，開始這一場的動作分析。</p>
       <div class="landing-actions" role="group" aria-label="開始影片分析">
         <button
           id="btnOpenSession"
@@ -124,21 +125,26 @@
   <main id="workspace" class="workspace hidden">
     <header class="topbar">
       <div class="topbar-left">
+        <strong class="wordmark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13c5 0 6-9 14-9 3 0 5 2 6 5-4-3-8-1-8 2s4 4 8 4M2 18c5 0 6-3 8-3s3 5 12 5"/></svg>LineUp</strong>
+        <button id="toggleTools" aria-expanded="true" aria-controls="toolRail" data-tooltip="顯示或收起分析工具">工具</button>
         <button
           id="btnSession"
           class="topbar-button session-button tooltip-bottom"
           type="button"
-          data-tooltip="開啟場次影片清單"
-          aria-label="開啟場次影片清單"
+          data-tooltip="顯示或收起影片清單"
+          aria-label="顯示或收起影片清單"
           aria-expanded="false"
           aria-controls="sessionPanel"
         >
-          <span class="topbar-button-mark" aria-hidden="true"></span>
-          <span>場次</span>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/></svg>
+          <span>清單</span>
         </button>
       </div>
 
       <div class="clip-identity" aria-live="polite">
+        <button id="prevClip" data-tooltip="上一支影片（↑）" aria-label="上一支影片">‹</button>
+        <span id="position"></span>
+        <button id="nextClip" data-tooltip="下一支影片（↓）" aria-label="下一支影片">›</button>
         <strong id="activeFileName">尚未開啟影片</strong>
         <span id="videoMeta">—</span>
       </div>
@@ -212,10 +218,17 @@
           aria-label="切換教室簡報模式"
           aria-pressed="false"
         >簡報</button>
+        <button id="openOptions" aria-label="檢討偏好" data-tooltip="檢討偏好與快捷鍵"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4h4v4H8zM13 10h4v4h-4zM6 16h4v4H6z"/></svg></button>
+        <button id="deliver" data-tooltip="依學員複製已指派的影片，排除淘汰片">交付學員</button>
       </div>
     </header>
 
     <div class="workspace-core">
+      <section id="wavesDrawer" class="hidden" aria-label="浪段清單">
+        <header>浪段 <button id="hideWaves" aria-label="關閉浪段">×</button></header>
+        <button id="btnAddWave" data-tooltip="按 M 標記浪段的開始和結束">標記浪段</button>
+        <div id="waveList" role="list"></div>
+      </section>
       <div id="stageWrapper" class="stage-wrapper">
         <div id="dropOverlay" class="drop-overlay hidden" aria-hidden="true">
           <span class="drop-cross" aria-hidden="true"></span>
@@ -223,7 +236,8 @@
           <small>影片只會在這台裝置處理</small>
         </div>
 
-        <div id="stage" class="stage">
+        <div id="stage" class="stage" aria-describedby="stageHint">
+          <span id="stageHint" class="visually-hidden">點一下播放或暫停。按住左鍵，左右拖動即可逐格檢查。</span>
           <video id="video" preload="auto" playsinline></video>
           <div id="canvasContainer"></div>
 
@@ -257,7 +271,7 @@
               aria-label="逐格瀏覽模式，按住畫面向左右滑動"
               aria-pressed="true"
             >
-              <span class="tool-code" aria-hidden="true">↔</span>
+              <span class="tool-code" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h20M6 8l-4 4 4 4M18 8l4 4-4 4M12 5v14"/></svg></span>
               <span>逐格</span>
             </button>
             <button
@@ -268,7 +282,7 @@
               aria-label="自由筆刷，快捷鍵 B"
               aria-pressed="false"
             >
-              <span class="tool-code" aria-hidden="true">BR</span>
+              <span class="tool-code" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L18 3l3 3-11 10M10 16c1 5-5 5-8 4 4-1 1-8 8-4Z"/></svg></span>
               <span>筆刷</span>
             </button>
             <button
@@ -279,7 +293,7 @@
               aria-label="畫直線，快捷鍵 L"
               aria-pressed="false"
             >
-              <span class="tool-code" aria-hidden="true">LN</span>
+              <span class="tool-code" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20 20 4M3 19h2v2H3zM19 3h2v2h-2z"/></svg></span>
               <span>線</span>
             </button>
             <button
@@ -290,7 +304,7 @@
               aria-label="畫方向箭頭，快捷鍵 A"
               aria-pressed="false"
             >
-              <span class="tool-code" aria-hidden="true">AR</span>
+              <span class="tool-code" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20 20 4M10 4h10v10"/></svg></span>
               <span>箭</span>
             </button>
             <button
@@ -301,7 +315,7 @@
               aria-label="三點量角器，快捷鍵 K"
               aria-pressed="false"
             >
-              <span class="tool-code" aria-hidden="true">°</span>
+              <span class="tool-code" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 19H3L16 4M12 19a9 9 0 0 0-3-7"/></svg></span>
               <span>角</span>
             </button>
             <button
@@ -312,7 +326,7 @@
               aria-label="加入水平參考線，快捷鍵 H"
               aria-pressed="false"
             >
-              <span class="tool-code" aria-hidden="true">H</span>
+              <span class="tool-code" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h20M7 6h10M7 18h10"/></svg></span>
               <span>平</span>
             </button>
             <button
@@ -323,7 +337,7 @@
               aria-label="加入垂直參考線，快捷鍵 V"
               aria-pressed="false"
             >
-              <span class="tool-code" aria-hidden="true">V</span>
+              <span class="tool-code" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M6 7v10M18 7v10"/></svg></span>
               <span>垂</span>
             </button>
           </div>
@@ -394,53 +408,7 @@
           </div>
         </section>
 
-        <div class="rail-detail">
-          <section class="tool-section wave-panel">
-            <header class="rail-subheading">
-              <span>浪段</span>
-              <span id="waveCount" class="count-chip">0</span>
-            </header>
-            <button
-              id="btnAddWave"
-              class="panel-action attention tooltip-left"
-              type="button"
-              data-tooltip="開始或完成浪段（M）"
-              aria-label="開始或完成浪段標記，快捷鍵 M"
-            >標記浪段</button>
-            <div id="waveList" class="wave-list" role="list">
-              <p class="empty-state compact">尚未標記浪段</p>
-            </div>
-          </section>
-
-          <section class="tool-section roster-panel">
-            <header class="rail-subheading">
-              <span>學員標記</span>
-              <button type="button" id="editRoster" class="rail-button">編輯名單</button>
-            </header>
-            <div id="rosterList" class="roster-list" role="group" aria-label="學員標記">
-              <!-- app.js renders roster rows here -->
-            </div>
-            <div class="triage-actions">
-              <button
-                id="btnReject"
-                class="rail-button reject tooltip-left"
-                type="button"
-                data-tooltip="標為淘汰（X）"
-                aria-label="將目前影片標為淘汰，快捷鍵 X"
-                aria-pressed="false"
-              >淘汰 <kbd>X</kbd></button>
-              <button
-                id="btnStar"
-                class="rail-button star tooltip-left"
-                type="button"
-                data-tooltip="標記重點片段（S）"
-                aria-label="將目前影片標記為重點，快捷鍵 S"
-                aria-pressed="false"
-              >重點 <kbd>S</kbd></button>
-            </div>
-            <button id="undoDecision" type="button" class="rail-button">復原分類</button>
-          </section>
-        </div>
+        <button id="showWaves" aria-expanded="false" data-tooltip="開啟浪段清單（M 標記起點和終點）">浪段 <span id="waveCount">0</span></button>
       </aside>
 
       <aside id="sessionPanel" class="session-panel hidden" aria-label="場次影片">
@@ -486,8 +454,8 @@
             id="btnOrganize"
             class="organize-launch-button tooltip-top"
             type="button"
-            data-tooltip="依學員標記整理影片"
-            aria-label="整理已分類的影片"
+            data-tooltip="內部封存，包含淘汰影片"
+            aria-label="整理母檔，含淘汰片"
           >
             <svg
               viewBox="0 0 24 24"
@@ -503,7 +471,7 @@
               <path d="M8 13h8"></path>
               <path d="m13 10 3 3-3 3"></path>
             </svg>
-            <span>整理影片</span>
+            <span>整理母檔</span>
           </button>
           <button
             id="btnExportCsv"
@@ -532,7 +500,18 @@
     </div>
 
     <footer class="control-deck">
+      <div class="review-strip">
+        <button id="editRoster" data-tooltip="編輯本場次的 8 位學員">學員</button>
+        <div id="rosterList" role="group" aria-label="學員標記"></div>
+        <div class="decisions">
+          <button id="undoDecision" data-tooltip="復原上一次分類（逐格模式 Ctrl / ⌘ Z）" aria-label="復原分類"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2"/></svg></button>
+          <button id="btnStar" aria-pressed="false" data-tooltip="標記重點，方便課後回看（S）">☆ 重點 <kbd>S</kbd></button>
+          <button id="btnReject" aria-pressed="false" data-tooltip="排除交片，原檔不會被刪除（X）">淘汰 <kbd>X</kbd></button>
+          <button id="btnKeep" aria-pressed="false" data-tooltip="保留並前進下一支，稍後可再指派學員（Enter）">保留 <kbd>↵</kbd></button>
+        </div>
+      </div>
       <div class="transport-row">
+        <button id="exitPresentation">退出簡報</button>
         <div class="transport-main" role="group" aria-label="影片播放">
           <button
             id="btnBackTen"
@@ -688,7 +667,7 @@
             max="100"
             step="0.01"
             value="0"
-            data-tooltip="拖動影片時間軸"
+            data-tooltip="拖動定位影片，放開後回到原播放狀態"
             aria-label="影片時間軸"
           >
         </div>
@@ -751,15 +730,15 @@
       <div class="organize-dialog-shell">
         <header class="organize-dialog-header">
           <div>
-            <p class="eyebrow">ORGANIZE</p>
-            <h2 id="organizeDialogTitle">整理影片</h2>
+            <p class="eyebrow" id="organizeKind">ARCHIVE</p>
+            <h2 id="organizeDialogTitle">整理母檔</h2>
           </div>
           <button
             id="btnCloseOrganize"
             class="organize-dialog-close tooltip-left"
             type="button"
             data-tooltip="關閉"
-            aria-label="關閉整理影片視窗"
+            aria-label="關閉整理母檔視窗"
           >
             <span aria-hidden="true">×</span>
           </button>
@@ -769,11 +748,11 @@
           <section class="organize-counts" aria-label="分類總覽">
             <div class="organize-count">
               <strong id="organizeClassifiedCount">0</strong>
-              <span>可整理</span>
+              <span id="countTitle">可整理</span>
             </div>
             <div class="organize-count organize-count-rejected">
               <strong id="organizeRejectedCount">0</strong>
-              <span>其中淘汰</span>
+              <span id="rejectTitle">其中淘汰</span>
             </div>
             <div class="organize-count organize-count-unassigned">
               <strong id="organizeUnassignedCount">0</strong>
@@ -786,7 +765,12 @@
             <button id="btnReviewUnassigned" type="button">回去補看</button>
           </div>
 
-          <fieldset class="organize-fieldset">
+          <section id="deliveryPanel" class="hidden">
+            <label>交付對象 <select id="recipient"></select></label>
+            <strong id="deliverySize"></strong>
+            <div id="recipientSummary"></div><p id="pendingWarning"></p>
+          </section>
+          <fieldset id="modeField" class="organize-fieldset">
             <legend class="visually-hidden">選擇整理輸出方式</legend>
             <div class="organize-mode-grid">
               <label class="organize-choice-card">
@@ -931,7 +915,7 @@
             aria-live="polite"
           >
             <div class="organize-progress-heading">
-              <strong id="organizeProgressTitle">正在整理影片</strong>
+              <strong id="organizeProgressTitle">正在整理母檔</strong>
               <span id="organizeProgressPercent">0%</span>
             </div>
             <progress
@@ -962,9 +946,21 @@
     </dialog>
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    <dialog id="options" aria-label="檢討偏好">
+      <form method="dialog"><header>檢討偏好<button aria-label="關閉偏好">×</button></header>
+        <label><input type="checkbox" data-pref="autoplay">切換影片後自動播放</label>
+        <label><input type="checkbox" data-pref="advanceReject">淘汰後前往下一支</label>
+        <label><input type="checkbox" data-pref="rememberSpeed">沿用上一支影片的播放速度</label>
+        <label><input type="checkbox" data-pref="wheel">滾輪或觸控板上下切換影片</label>
+        <label><input type="checkbox" data-pref="hints">顯示操作提示</label>
+        <p>↑ ↓ 切片　← → 逐格　Shift 加速十格<br>1–8 指派　Enter 保留　X 淘汰　S 重點<br>G 找待決　I / O 循環　M 浪段　P 簡報</p>
+        <button class="apply">完成</button>
+      </form>
+    </dialog>
+    <div id="tip" role="tooltip" class="hidden"></div>
   </main>
 
-  <script src="app.js?v=2026.12.17.1"></script>
-  <script src="sketch.js?v=2026.12.17.1"></script>
+  <script src="app.js?v=2026.12.17.2"></script>
+  <script src="sketch.js?v=2026.12.17.2"></script>
 </body>
 </html>

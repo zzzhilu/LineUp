@@ -96,9 +96,9 @@ test('default step of unlabelled 60 fps source', async t=>{
   t.diagnostic('FPS setting = '+c.activeFPS()+', seconds = '+a.video.currentTime);
   assert.equal(a.video.currentTime*60,2);
 });
-test('star, rejection, and G are independent of played status',async t=>{
+test('G skips rejected clips and advances to next pending decision',async t=>{
   const {ctx:c,a,load,key}=setup();await load(3);key('KeyS');key('KeyX');await c.activateTab(2);key('KeyG');
-  assert.equal(a.activeTabId,1);assert.equal(c.getActiveTab().starred,true);assert.equal(c.getActiveTab().rejected,true);
+  assert.equal(a.activeTabId,3);assert.equal(a.tabs[0].starred,true);assert.equal(a.tabs[0].rejected,true);
 });
 test('timeupdate does not postpone a student edit',async t=>{
   let {a,load,key,delays}=setup();await load();key('Digit1');
@@ -153,4 +153,28 @@ test('validate offline shell against local files and expected MIME types',async 
     await context.validateShellResponse(path,new Response(readFileSync(file),{headers:{'Content-Type':types[file.split('.').at(-1)]}}));
   }
   t.diagnostic('Checked '+list.length+' offline resources');
+});
+test('delivery filters 60 clips down to 14 assigned copies and never enables move',async()=>{
+  let {ctx:c,a,get,load}=setup();await load(60);
+  a.tabs.forEach((x,i)=>Object.assign(x,{assignments:i<10?[0]:i<12?[0,1]:[],starred:i>=12&&i<20,rejected:i>=20&&i<50}));
+  a.tabs[20].assignments=[0]; // reversible rejection must remain excluded
+  a.delivery=true;
+  let p=c.buildOrganizationPlan({action:'move'});
+  assert.equal(p.totalCopies,14);assert.equal(p.items.length,12);
+  assert.equal(p.action,'copy');assert.ok(p.items.every(x=>!x.deleteSource&&!x.tab.rejected));
+  get('#recipient').value='1';assert.equal(c.buildOrganizationPlan().totalCopies,2);
+  get('#recipient').value='0';assert.equal(c.buildOrganizationPlan().totalCopies,12);
+});
+test('Enter keeps an unassigned clip, X advances and undo returns to the affected clip',async()=>{
+  const {ctx:c,a,key,load}=setup();await load(3);key('Enter');
+  assert.ok(a.tabs[0].kept);assert.equal(a.activeTabId,2);
+  key('Digit1');key('KeyX');assert.equal(a.activeTabId,3);key('KeyZ',{metaKey:true});
+  assert.equal(a.activeTabId,2);assert.equal(c.getActiveTab().rejected,false);
+  assert.deepEqual([...c.getActiveTab().assignments],[0]);
+});
+test('old or mismatched roster is quarantined instead of delivering by slot',async()=>{
+  const {ctx:c,a,load}=setup();await load();
+  const t=c.createTab(file(5));c.hydrateTab(t,{assignments:[0],roster:Array(8).fill('other'),sessionId:'foreign'});
+  c.restoreRoster([t]);a.tabs.push(t);a.delivery=true;
+  assert.equal(c.buildOrganizationPlan().totalCopies,0);assert.deepEqual([...t.pendingNames],['other']);
 });

@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.1 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.2 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -47,6 +47,8 @@ window.APP = {
   isPlaying: false,
   roster: defaultRoster(),
   history: [],
+  delivery: false,
+  preferences: loadReviewPreferences(),
   sessionId: newSessionId(),
   globalAudio: loadGlobalAudioPreference(),
   sourceDirectoryHandle: null,
@@ -251,6 +253,14 @@ Object.defineProperties(APP, {
 
 APP.annotationTolerance = annotationTolerance;
 
+function loadReviewPreferences() {
+  const defaults = { autoplay:false, advanceReject:true, rememberSpeed:true, wheel:true, hints:true };
+  try {
+    const saved = JSON.parse(localStorage.getItem('lineup-review') || '{}');
+    for (const key of Object.keys(defaults)) if (typeof saved[key] === 'boolean') defaults[key]=saved[key];
+  } catch { /* Use defaults if local storage is unavailable. */ }
+  return defaults;
+}
 function newSessionId() {
   return crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
 }
@@ -523,6 +533,8 @@ function formatBytes(bytes) {
 
 function showToast(message, duration = 2800) {
   clearTimeout(APP._toastTimer);
+  if (dom.organizeDialog.open) dom.organizeDialog.appendChild(dom.toast);
+  else document.body?.appendChild(dom.toast);
   dom.toast.textContent = message;
   dom.toast.classList.remove('hidden');
   APP._toastTimer = setTimeout(() => dom.toast.classList.add('hidden'), duration);
@@ -606,6 +618,7 @@ function serializableTab(tab) {
     waves: Array.isArray(tab.waves) ? tab.waves : [],
     annotations: Array.isArray(tab.annotations) ? tab.annotations : [],
     assignments: Array.isArray(tab.assignments) ? tab.assignments : [],
+    kept: Boolean(tab.kept),
     rejected: Boolean(tab.rejected),
     starred: Boolean(tab.starred),
     playedSeconds: Number(tab.playedSeconds) || 0,
@@ -722,6 +735,7 @@ function hydrateTab(tab, saved) {
   tab.assignments = Array.isArray(saved.assignments)
     ? [...new Set(saved.assignments.map(Number).filter((value) => value >= 0 && value < 8))]
     : [];
+  tab.kept = Boolean(saved.kept || tab.assignments.length);
   tab.rejected = Boolean(saved.rejected);
   tab.starred = Boolean(saved.starred);
   tab.playedSeconds = Math.max(0, Number(saved.playedSeconds) || 0);
@@ -846,6 +860,7 @@ function createTab(input) {
     waveDraftStart: null,
     annotations: [],
     assignments: [],
+    kept: false,
     rejected: false,
     starred: false,
     playedSeconds: 0,
@@ -903,7 +918,7 @@ async function addFiles(
   renderSession();
 
   await activateTab(tabs[0].id);
-  if (openSession || tabs.length > 1) setSessionPanel(true);
+  if (APP.tabs.length === tabs.length) setSessionPanel(window.innerWidth >= 1450 && tabs.length > 1);
   if (sources.length > unique.length) showToast(`已加入 ${unique.length} 支影片；重複或超過上限的檔案已略過。`);
   else showToast(`已加入 ${unique.length} 支影片。`);
 }
@@ -950,10 +965,12 @@ function cancelMediaInteractionState() {
 
 async function activateTab(id) {
   if (id === APP.activeTabId && dom.video.currentSrc) {
-    setSessionPanel(false);
+    if (window.innerWidth < 950) setSessionPanel(false);
     return;
   }
 
+  const prior = getActiveTab();
+  const speed = prior?.playbackRate;
   stopPlayTracker();
   cancelMediaInteractionState();
   saveActiveTabState(true);
@@ -962,6 +979,8 @@ async function activateTab(id) {
   const tab = APP.tabs.find((candidate) => candidate.id === id);
   if (!tab) return;
 
+  if (speed && APP.preferences.rememberSpeed) tab.playbackRate = speed;
+  tab.playAfterLoad = Boolean(prior && APP.preferences.autoplay);
   APP.activeTabId = id;
   APP.currentStroke = [];
   APP.pendingAnglePoints = [];
@@ -975,7 +994,7 @@ async function activateTab(id) {
   renderTabs();
   renderSession();
   updateActiveUI();
-  setSessionPanel(false);
+  if (window.innerWidth < 950) setSessionPanel(false);
   updateStageInteraction();
 
 
@@ -1003,7 +1022,7 @@ function closeTab(id) {
   if (index < 0) return;
   const tab = APP.tabs[index];
   const hasWork = tab.annotations.some(annotationHasContent) || tab.waves.length ||
-    tab.assignments.length || tab.rejected || tab.starred;
+    tab.assignments.length || tab.rejected || tab.starred || tab.kept;
   if (hasWork && !confirm(`「${tab.fileName}」有已儲存的分析資料。仍要關閉分頁嗎？`)) return;
 
   persistTab(tab);
@@ -1098,6 +1117,12 @@ function renderSession() {
       flag.textContent = APP.roster[rosterIndex];
       flags.appendChild(flag);
     });
+    if (tab.kept && !tab.rejected && !tab.assignments.length && !tab.pendingNames?.length) {
+      const flag = document.createElement('span');
+      flag.className = 'session-flag keep';
+      flag.textContent = '待指派';
+      flags.appendChild(flag);
+    }
     if (tab.pendingNames?.length && !tab.rejected) {
       const flag = document.createElement('span');
       flag.className = 'session-flag star';
@@ -1142,6 +1167,7 @@ function renderSession() {
 
 function setSessionPanel(open) {
   const shouldOpen = Boolean(open) && APP.tabs.length > 0;
+  dom.workspace.classList.toggle('has-list',shouldOpen);
   dom.sessionPanel.classList.toggle('hidden', !shouldOpen);
   dom.btnSession.setAttribute('aria-expanded', String(shouldOpen));
 }
@@ -1537,6 +1563,7 @@ function updateTimeUI(forceTimeline = false) {
   dom.frameNumber.textContent = `F ${String(Math.max(0, Math.round(current * activeFPS()))).padStart(6, '0')}`;
   if ((forceTimeline || !APP._timelineScrubbing) && duration > 0) {
     dom.timeline.value = String((current / duration) * 100);
+    dom.timeline.style.setProperty('--played',dom.timeline.value+'%');
   }
   updateAnnotationUI();
 }
@@ -1818,6 +1845,7 @@ function toggleAssignment(index) {
   if (tab.assignments.includes(index)) tab.assignments = tab.assignments.filter((value) => value !== index);
   else tab.assignments.push(index);
   tab.assignments.sort((a, b) => a - b);
+  tab.kept = true;
   tab.rejected = false;
   renderRoster();
   updateTriageUI();
@@ -1835,6 +1863,23 @@ function toggleRejected() {
   updateTriageUI();
   renderSession();
   schedulePersist(tab);
+  if (tab.rejected && APP.preferences.advanceReject) advanceReview(tab);
+}
+
+function advanceReview(tab) {
+  if (!navigateAdjacentVideo(1)) showToast('已到最後一支 · 按 G 找下一支待決影片');
+  else showToast((tab.rejected ? '已淘汰' : '已保留') + ' · ' + tab.fileName,1000);
+}
+
+function keepAndNext() {
+  const tab = getActiveTab();
+  if (!tab || APP.isDrawing || APP._stageScrubbing || APP._timelineScrubbing) return;
+  rememberDecision(tab);
+  tab.kept = true;
+  tab.rejected = false;
+  schedulePersist(tab);
+  renderRoster(); renderSession(); updateTriageUI();
+  advanceReview(tab);
 }
 
 function toggleStarred() {
@@ -1849,6 +1894,12 @@ function toggleStarred() {
 
 function updateTriageUI() {
   const tab = getActiveTab();
+  $('#btnKeep').setAttribute('aria-pressed',String(Boolean(tab?.kept && !tab.rejected)));
+  const index = APP.tabs.indexOf(tab);
+  $('#position').textContent = (index+1) + ' / ' + APP.tabs.length;
+  $('#prevClip').disabled = index<=0;
+  $('#nextClip').disabled = index>=APP.tabs.length-1;
+  $('#undoDecision').disabled = !APP.history.length;
   dom.btnReject.setAttribute('aria-pressed', String(Boolean(tab?.rejected)));
   dom.btnStar.setAttribute('aria-pressed', String(Boolean(tab?.starred)));
   if (!tab) {
@@ -1857,6 +1908,7 @@ function updateTriageUI() {
   }
   const labels = tab.rejected ? [] : tab.assignments.map((index) => APP.roster[index]);
   if (!tab.rejected && tab.pendingNames?.length) labels.push('請重新指派 · 原名單 ' + tab.pendingNames.join(' / '));
+  if (tab.kept && !tab.rejected && !labels.length) labels.push('保留 · 待指派');
   if (tab.rejected) labels.push('淘汰');
   if (tab.starred) labels.push('重點');
   dom.currentAssignment.textContent = labels.length ? labels.join(' · ') : '未標記學員';
@@ -1889,9 +1941,11 @@ function stopPlayTracker() {
 }
 
 function goToFirstUnplayed() {
-  const tab = APP.tabs.find((candidate) => !candidate.played);
+  const current = APP.tabs.indexOf(getActiveTab());
+  const tab = [...APP.tabs.slice(current+1), ...APP.tabs.slice(0,current+1)]
+    .find(t => !t.rejected && !t.kept && !t.assignments.length);
   if (!tab) {
-    showToast('這個場次的影片都看過了。');
+    showToast('已完成快篩 · 交付前請確認待指派影片');
     return;
   }
   activateTab(tab.id);
@@ -1936,6 +1990,7 @@ function applyImportedState(tab, imported) {
     tab.assignments = [...new Set(imported.assignments)];
     tab.pendingNames = Array.isArray(imported.pendingNames) ? imported.pendingNames.map(String) : [];
   }
+  tab.kept = Boolean(imported.kept || tab.assignments.length);
   tab.rejected = Boolean(imported.rejected);
   tab.starred = Boolean(imported.starred);
   tab.playedSeconds = Math.max(0, Number(imported.playedSeconds) || tab.playedSeconds);
@@ -2015,7 +2070,7 @@ async function importJSON(file) {
 }
 
 function csvCell(value) {
-  const string = String(value ?? '');
+  const string = String(value ?? '').replace(/^(?=[=+@-])/, "'");
   return /[",\n]/.test(string) ? `"${string.replaceAll('"', '""')}"` : string;
 }
 
@@ -2128,13 +2183,19 @@ function buildOrganizationPlan({
   mode = selectedOrganizationMode(),
   action = selectedOrganizationAction(),
 } = {}) {
+  const delivery = Boolean(APP.delivery);
+  const targetStudent = $('#recipient').value;
+  const allStudents = !delivery || !targetStudent || targetStudent === 'all';
+  if (delivery) { mode = 'folder'; action = 'copy'; }
   const rosterFolders = uniqueRosterFolderNames();
   const items = APP.tabs
-    .filter((tab) => tab.rejected || tab.assignments.length)
+    .filter(tab => delivery
+      ? !tab.rejected && !tab.pendingNames?.length && tab.assignments.some(i => allStudents || i===Number(targetStudent))
+      : tab.rejected || tab.assignments.length)
     .map((tab) => {
       const labels = tab.rejected
         ? [{ folder: '淘汰', prefix: '淘汰', assignmentIndex: null, rejected: true }]
-        : tab.assignments.map((index) => ({
+        : tab.assignments.filter(i => allStudents || i===Number(targetStudent)).map((index) => ({
           folder: rosterFolders[index],
           prefix: APP.roster[index],
           assignmentIndex: index,
@@ -2167,7 +2228,8 @@ function buildOrganizationPlan({
     ),
     items,
     totalCopies: items.reduce((total, item) => total + item.targets.length, 0),
-    unassignedCount: APP.tabs.length - items.length,
+    delivery,
+    unassignedCount: APP.tabs.filter(t => !t.rejected && !t.assignments.length).length,
   };
 }
 
@@ -2177,6 +2239,34 @@ function organizationHandlesReady(plan = buildOrganizationPlan()) {
     tab.parentDirectoryHandle &&
     tab.rootDirectoryHandle === APP.sourceDirectoryHandle
   );
+}
+
+function renderDeliveryPlan(plan) {
+  const totals = new Map();
+  let bytes = 0;
+  for (const {tab,targets} of plan.items) for (const {folderName} of targets) {
+    const t = totals.get(folderName) || {names:[],bytes:0};
+    t.names.push(tab.relativePath);
+    t.bytes += tab.file.size;
+    bytes += tab.file.size;
+    totals.set(folderName,t);
+  }
+  const summary = $('#recipientSummary');
+  summary.replaceChildren();
+  for (const [name,group] of totals) {
+    const details = document.createElement('details');
+    const head = document.createElement('summary');
+    head.textContent = name+'  ·  '+group.names.length+' 份  ·  '+formatBytes(group.bytes);
+    const files = document.createElement('div');
+    files.textContent = group.names.join('\n');
+    details.append(head,files);
+    summary.appendChild(details);
+  }
+  $('#deliverySize').textContent = plan.items.length+' 支影片 → '+plan.totalCopies+' 份副本 · '+formatBytes(bytes);
+  const pending = APP.tabs.filter(t=>!t.rejected && !t.assignments.length && (t.kept || t.starred || t.pendingNames?.length));
+  $('#pendingWarning').textContent = pending.length
+    ? pending.length+' 支保留、重點或待核對影片尚未指派，將略過。'
+    : '只複製已指派的原片，不含標註、全班名單或淘汰片。';
 }
 
 function updateOrganizationDialog() {
@@ -2194,7 +2284,7 @@ function updateOrganizationDialog() {
   dom.organizeRejectedCount.textContent = String(stats.rejected);
   dom.organizeUnassignedCount.textContent = String(stats.unassigned);
   dom.organizeUnassignedNotice.classList.toggle('hidden', stats.unassigned === 0);
-  dom.organizeActionGroup.classList.toggle('hidden', mode !== 'folder');
+  dom.organizeActionGroup.classList.toggle('hidden', APP.delivery || mode !== 'folder');
   dom.organizeMoveNote.classList.toggle('hidden', mode !== 'folder' || action !== 'move');
   dom.organizeAccess.classList.remove('hidden');
 
@@ -2207,6 +2297,10 @@ function updateOrganizationDialog() {
   const currentMode = selectedOrganizationMode();
   const currentAction = currentMode === 'rename' ? 'copy' : selectedOrganizationAction();
   const currentPlan = buildOrganizationPlan({ mode: currentMode, action: currentAction });
+  if (APP.delivery) {
+    renderDeliveryPlan(currentPlan);
+    dom.organizeClassifiedCount.textContent = String(currentPlan.items.length);
+  }
   const currentNeedsHandles = currentAction === 'move';
   const currentHandlesReady = organizationHandlesReady(currentPlan);
   const sourceHandlesReady = Boolean(APP.sourceDirectoryHandle) && currentHandlesReady;
@@ -2234,7 +2328,7 @@ function updateOrganizationDialog() {
       `輸出至「${destinationName}」。${missing} 支影片尚未核對原資料夾，不能安全移動。`;
   } else if (writesBackToSource) {
     dom.organizeAccessText.textContent =
-      `目前選的是原場次「${destinationName}」，會寫回來源磁碟；若要避開 SD 卡，請改選桌面或其他硬碟。`;
+      `請改選來源資料夾以外的位置，避免寫回原場次。`;
   } else if (currentMode === 'rename') {
     dom.organizeAccessText.textContent = stats.multiAssigned
       ? `輸出至「${destinationName}」；${stats.multiAssigned} 支多人影片會各保留一份改名副本。`
@@ -2259,13 +2353,14 @@ function updateOrganizationDialog() {
     'hidden',
     !directSupported || !currentNeedsHandles || sourceHandlesReady
   );
-  const sampleRoster = sanitizePathSegment(APP.roster[0], '學員A');
+  const firstTarget = currentPlan.items[0]?.targets[0];
+  const sampleRoster = firstTarget?.folderName || '學員';
   const previewRoot = hasOutput
     ? `${destinationName} / ${currentPlan.outputFolderName}`
     : `尚未選擇位置 / ${currentPlan.outputFolderName}`;
-  dom.organizePreviewCode.textContent = currentMode === 'folder'
-    ? `${previewRoot} / ${sampleRoster} / GX010042.MP4`
-    : `${previewRoot} / ${sampleRoster}_GX010042.MP4`;
+  dom.organizePreviewCode.textContent = !firstTarget ? '尚無符合條件的影片' : currentMode === 'folder'
+    ? `${previewRoot} / ${sampleRoster} / ${firstTarget.fileName}`
+    : `${previewRoot} / ${firstTarget.fileName}`;
   dom.organizeReadyText.textContent = currentMode === 'folder' && currentAction === 'copy'
     ? `來源：${sourceName}（只讀，原始影片保留）`
     : currentMode === 'rename'
@@ -2273,12 +2368,12 @@ function updateOrganizationDialog() {
       : `來源：${sourceName}（驗證副本後才移除已分類原片）`;
 
   dom.btnStartOrganize.disabled =
-    stats.classified === 0 ||
+    !currentPlan.items.length || writesBackToSource ||
     APP._organizationPreparing ||
     APP._organizeRunning ||
     (directSupported && !readyForDirect);
   if (!directSupported) {
-    dom.btnStartOrganize.textContent = '匯出分類清單（不含影片）';
+    dom.btnStartOrganize.textContent = APP.delivery ? '匯出交片清單（不含影片）' : '匯出分類清單（不含影片）';
   } else if (!hasOutput) {
     dom.btnStartOrganize.textContent = '請先選擇輸出位置';
   } else if (currentNeedsHandles && !sourceHandlesReady) {
@@ -2307,15 +2402,31 @@ async function refreshOrganizationOutputRelationship() {
   const source = APP.sourceDirectoryHandle;
   if (!output || !source || typeof output.isSameEntry !== 'function') return false;
   try {
-    APP._organizeOutputMatchesSource = await output.isSameEntry(source);
+    APP._organizeOutputMatchesSource = await output.isSameEntry(source) ||
+      (typeof source.resolve === 'function' && await source.resolve(output) !== null);
   } catch {
-    APP._organizeOutputMatchesSource = false;
+    APP._organizeOutputMatchesSource = true;
   }
   return APP._organizeOutputMatchesSource;
 }
 
-function openOrganizationDialog() {
+function openOrganizationDialog(delivery = false) {
   if (!APP.tabs.length || !dom.organizeDialog) return;
+  APP.delivery = delivery === true;
+  dom.video.pause();
+  $('#organizeDialogTitle').textContent = APP.delivery ? '交付學員' : '整理母檔';
+  $('#organizeKind').textContent = APP.delivery ? 'DELIVERY' : 'ARCHIVE';
+  $('#modeField').classList.toggle('hidden',APP.delivery);
+  $('#deliveryPanel').classList.toggle('hidden',!APP.delivery);
+  $('#countTitle').textContent = APP.delivery ? '待交付' : '可整理';
+  $('#rejectTitle').textContent = APP.delivery ? '排除淘汰' : '其中淘汰';
+  const select = $('#recipient');
+  select.replaceChildren();
+  ['全體學員',...uniqueRosterFolderNames()].forEach((name,i)=>{
+    const option = document.createElement('option');
+    option.textContent=name; option.value=i ? String(i-1) : 'all';
+    select.appendChild(option);
+  });
   clearOrganizationOutputDirectory();
   APP._organizeOutputToken = organizationRunKey();
   APP.lastOrganizationReport = null;
@@ -2331,7 +2442,7 @@ function openOrganizationDialog() {
   dom.btnCloseOrganize.disabled = false;
   updateOrganizationDialog();
   if (!dom.organizeDialog.open) dom.organizeDialog.showModal();
-  requestAnimationFrame(() => dom.organizeModeFolder.focus({ preventScroll: true }));
+  requestAnimationFrame(() => (APP.delivery ? $('#recipient') : dom.organizeModeFolder).focus({ preventScroll:true }));
 }
 
 async function resetSessionAfterOrganization() {
@@ -2378,6 +2489,8 @@ async function closeOrganizationDialog() {
   ) return;
   const shouldResetSession = Boolean(APP.lastOrganizationReport?.sessionResetRequired);
   dom.organizeDialog.close();
+  document.body?.appendChild(dom.toast);
+  APP.delivery = false;
   APP._organizeOutputToken = '';
   clearOrganizationOutputDirectory();
   APP.lastOrganizationReport = null;
@@ -2866,6 +2979,7 @@ function setOrganizationProgress(current, total, title, detail = '') {
 
 function setOrganizationControlsDisabled(disabled) {
   [
+    $('#recipient'),
     dom.organizeModeFolder,
     dom.organizeModeRename,
     dom.organizeActionCopy,
@@ -3174,7 +3288,10 @@ async function startOrganization() {
       return;
     }
     if (!supportsWritableDirectories()) {
-      exportCSV();
+      if (plan.delivery) {
+        const rows = [['學員','影片'], ...plan.items.flatMap(item=>item.targets.map(t=>[t.folderName,item.tab.fileName]))];
+        downloadBlob(new Blob(['\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'LineUp_交片清單.csv');
+      } else exportCSV();
       finishOrganizationFallback(
         '分類清單已匯出',
         '此預覽環境無法直接寫入資料夾；請用電腦版 Chrome／Edge 開啟上線版或 localhost 後整理。'
@@ -3186,6 +3303,9 @@ async function startOrganization() {
       showToast('請先選擇桌面、其他硬碟或任一輸出資料夾。', 4500);
       updateOrganizationDialog();
       return;
+    }
+    if (await refreshOrganizationOutputRelationship()) {
+      showToast('請改選原場次以外的輸出位置。'); return;
     }
     if (!await requestDirectoryWritePermission(plan.outputDirectoryHandle)) {
       showToast('沒有取得輸出位置寫入權限；來源影片未變更。', 4500);
@@ -3879,7 +3999,32 @@ dom.stageWrapper.addEventListener('drop', (event) => {
 dom.btnSession.addEventListener('click', () => setSessionPanel(dom.sessionPanel.classList.contains('hidden')));
 dom.btnCloseSession.addEventListener('click', () => setSessionPanel(false));
 dom.btnExportCsv.addEventListener('click', exportCSV);
-dom.btnOrganize.addEventListener('click', openOrganizationDialog);
+dom.btnOrganize.addEventListener('click', () => openOrganizationDialog(false));
+$('#deliver').addEventListener('click', () => openOrganizationDialog(true));
+$('#recipient').addEventListener('change', updateOrganizationDialog);
+$('#btnKeep').addEventListener('click', keepAndNext);
+$('#prevClip').addEventListener('click', () => navigateAdjacentVideo(-1));
+$('#nextClip').addEventListener('click', () => navigateAdjacentVideo(1));
+$('#openOptions').addEventListener('click', () => $('#options').showModal());
+$('#toggleTools').addEventListener('click', () => {
+  const hidden = dom.workspace.classList.toggle('no-tools');
+  $('#toggleTools').setAttribute('aria-expanded', String(!hidden));
+  if (hidden) setTool('scrub');
+});
+$('#exitPresentation').addEventListener('click', () => setPresentationMode(false));
+for (const input of $$('[data-pref]')) {
+  input.checked = APP.preferences[input.dataset.pref];
+  input.addEventListener('change',()=>{
+    APP.preferences[input.dataset.pref] = input.checked;
+    try {localStorage.setItem('lineup-review',JSON.stringify(APP.preferences));} catch { /* session only */ }
+  });
+}
+// Pointer clicks return to review shortcuts. Keyboard users keep native button focus.
+document.addEventListener('click', e=>{
+  if (e.detail && e.target.closest('button') === document.activeElement && !e.target.closest('dialog')) {
+    document.activeElement?.blur();
+  }
+});
 dom.organizeModeFolder.addEventListener('change', updateOrganizationDialog);
 dom.organizeModeRename.addEventListener('change', updateOrganizationDialog);
 dom.organizeActionCopy.addEventListener('change', updateOrganizationDialog);
@@ -3890,7 +4035,8 @@ dom.btnStartOrganize.addEventListener('click', startOrganization);
 dom.btnCloseOrganize.addEventListener('click', closeOrganizationDialog);
 dom.btnCancelOrganize.addEventListener('click', closeOrganizationDialog);
 dom.btnReviewUnassigned.addEventListener('click', async () => {
-  const tab = APP.tabs.find((candidate) => !candidate.rejected && !candidate.assignments.length);
+  const tab = APP.tabs.find(t=>!t.rejected && !t.assignments.length && (t.kept || t.starred || t.pendingNames?.length)) ||
+    APP.tabs.find(t=>!t.rejected && !t.assignments.length);
   if (!tab) return;
   const tabId = tab.id;
   const shouldResetSession = Boolean(APP.lastOrganizationReport?.sessionResetRequired);
@@ -4012,6 +4158,7 @@ dom.stage.addEventListener('pointercancel', (event) => finishStageScrub(event, t
 dom.stage.addEventListener('lostpointercapture', (event) => finishStageScrub(event, true), { passive: false });
 dom.stageWrapper.addEventListener('wheel', (event) => {
   if (
+    !APP.preferences.wheel ||
     event.ctrlKey ||
     event.metaKey ||
     event.shiftKey ||
@@ -4213,6 +4360,11 @@ dom.video.addEventListener('loadedmetadata', () => {
   updateActiveUI();
   renderSession();
   requestAnimationFrame(() => window.resizeAnnotationCanvas?.());
+  if (tab.playAfterLoad) {
+    tab.playAfterLoad = false;
+    if (dom.video.currentTime >= tab.duration - 0.08) dom.video.currentTime = 0;
+    void togglePlay();
+  }
 });
 dom.video.addEventListener('durationchange', () => {
   const tab = getActiveTab();
@@ -4280,7 +4432,7 @@ document.addEventListener('keydown', (event) => {
     target?.closest('input, textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]')
   );
   if (dom.workspace.classList.contains('hidden') || event.isComposing || event.defaultPrevented ||
-      dom.organizeDialog?.open || APP._organizeRunning || editingTarget || event.altKey) return;
+      dom.organizeDialog?.open || APP._organizeRunning || editingTarget || event.altKey || $('#options').open) return;
   if (event.ctrlKey || event.metaKey) {
     if (event.code === 'KeyZ' && !event.repeat && !event.shiftKey) {
       event.preventDefault();
@@ -4292,6 +4444,7 @@ document.addEventListener('keydown', (event) => {
   if (event.code === 'Escape') {
     if (editingTarget) return;
     if (dom.workspace.classList.contains('presentation-mode')) setPresentationMode(false);
+    else if (!$('#wavesDrawer').classList.contains('hidden')) showWaves(false);
     else if (APP.currentTool !== 'scrub') setTool('scrub');
     else if (!cancelWaveDraft()) setSessionPanel(false);
     return;
@@ -4317,6 +4470,11 @@ document.addEventListener('keydown', (event) => {
   if (target?.closest('button') && ['Space','Enter'].includes(event.code)) return;
 
   switch (event.code) {
+    case 'Enter':
+    case 'NumpadEnter':
+      event.preventDefault();
+      if (toggleCommand) keepAndNext();
+      break;
     case 'Space':
       event.preventDefault();
       if (toggleCommand) togglePlay();
@@ -4439,20 +4597,55 @@ window.addEventListener('beforeunload', (event) => {
   APP.tabs.forEach(releaseTabMemory);
 });
 
-/* Long-press help for touch controls, excluding the canvas and timeline. */
-let tooltipPressTimer;
-document.addEventListener('pointerdown', (event) => {
-  if (event.pointerType === 'mouse') return;
-  const target = event.target.closest('[data-tooltip]');
-  if (!target || target === dom.timeline || target.closest('#canvasContainer')) return;
-  tooltipPressTimer = setTimeout(() => target.setAttribute('data-tip-open', 'true'), 520);
-}, { passive: true });
-['pointerup', 'pointercancel', 'pointermove'].forEach((type) => {
-  document.addEventListener(type, () => {
-    clearTimeout(tooltipPressTimer);
-    $$('[data-tip-open="true"]').forEach((element) => element.removeAttribute('data-tip-open'));
-  }, { passive: true });
+// A single detached bubble avoids clipping by the scrolling tools or playlist.
+const tip = $('#tip');
+document.body?.appendChild(tip);
+let tipTimer;
+function hideTip() {
+  clearTimeout(tipTimer);
+  tip.classList.add('hidden');
+}
+function queueTip(event) {
+  if (!APP.preferences.hints || event.buttons || event.pointerType === 'touch') return;
+  const anchor = event.target.closest('#stage, [data-tooltip]');
+  if (!anchor || anchor.contains(event.relatedTarget) || anchor.closest('dialog')) return;
+  hideTip();
+  const onVideo = anchor === dom.stage;
+  tipTimer = setTimeout(()=>{
+    if (!anchor.isConnected || APP._stageScrubbing || APP._timelineScrubbing || APP.isDrawing ||
+        APP._organizeRunning || dom.organizeDialog.open || $('#options').open ||
+        (onVideo && (APP.isPlaying || APP.currentTool !== 'scrub' || dom.workspace.classList.contains('presentation-mode')))) return;
+    tip.textContent = onVideo ? '按住左鍵，左右拖動即可逐格檢查' : anchor.dataset.tooltip;
+    const rect = anchor.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    tip.classList.remove('hidden');
+    const mid = rect.x + rect.width/2;
+    const left = clamp(mid - tip.offsetWidth/2, 8, window.innerWidth-tip.offsetWidth-8);
+    const below = !onVideo && rect.top < tip.offsetHeight+16;
+    const top = onVideo ? rect.bottom-tip.offsetHeight-22 : below ? rect.bottom+9 : rect.top-tip.offsetHeight-9;
+    tip.classList.toggle('below',below);
+    tip.style.left = left+'px';
+    tip.style.top = clamp(top,8,window.innerHeight-tip.offsetHeight-8)+'px';
+    tip.style.setProperty('--arrow',clamp(mid-left-4,9,tip.offsetWidth-18)+'px');
+    tipTimer = setTimeout(hideTip,2600);
+  },onVideo ? 720 : 460);
+}
+document.addEventListener('pointerover',queueTip);
+document.addEventListener('focusin',e=>{if (e.target.matches(':focus-visible')) queueTip(e);});
+document.addEventListener('pointerout',e=>{
+  const anchor = e.target.closest('#stage, [data-tooltip]');
+  if (!anchor?.contains(e.relatedTarget)) hideTip();
 });
+for (const type of ['pointerdown','keydown','wheel','focusout','scroll','blur','resize']) {
+  window.addEventListener(type,hideTip,{capture:true,passive:true});
+}
+dom.video.addEventListener('play',hideTip);
+function showWaves(open) {
+  $('#wavesDrawer').classList.toggle('hidden',!open);
+  $('#showWaves').setAttribute('aria-expanded',String(open));
+}
+$('#showWaves').addEventListener('click',()=>showWaves($('#wavesDrawer').classList.contains('hidden')));
+$('#hideWaves').addEventListener('click',()=>showWaves(false));
 
 renderRoster();
 updateTriageUI();
