@@ -1,4 +1,4 @@
-/* LineUp — surf coach instrument panel. lineup-build:2026.12.17.10 */
+/* LineUp — surf coach instrument panel. lineup-build:2026.12.18.1 */
 :root {
   color-scheme: dark;
   --bg: #0b1014;
@@ -1344,7 +1344,27 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
 .brand-mark { display:flex;color:var(--green); }
 .landing h1 { font-size:36px; }
 .signature { letter-spacing:.23em; color:var(--muted);font-size:11px; align-self:end;padding-bottom:3px; }
-.intro { color:var(--muted);margin:0 0 16px;font-size:15px; }
+.intro { color:var(--muted);margin:0;font-size:15px;line-height:1.6; }
+.browser-note {
+  display:flex;align-items:flex-start;gap:13px;padding:16px 18px;
+  background:linear-gradient(110deg,#65dec310,#65dec304),var(--panel);
+  border:1px solid #65dec343;border-radius:14px;
+}
+.browser-note svg,.browser-note h2 strong { color:var(--green); }
+.browser-note h2 { margin:0;color:var(--text);font-size:17px;font-weight:600;line-height:24px;text-wrap:balance; }
+.browser-note p { margin:5px 0 0;color:#c8d3d5;font-size:14px;line-height:1.65;text-wrap:pretty; }
+.browser-note p strong { color:var(--orange); }
+@media(max-width:560px) {
+  .landing-shell { min-width:0;gap:12px; }
+  .landing-brand { gap:9px; }
+  .signature { display:none; }
+  .browser-note { padding:13px 14px;gap:8px; }
+  .browser-note h2 { font-size:16px; }
+  .browser-note svg { display:none; }
+}
+@media(max-height:550px) {
+  .landing { align-items:start; }
+}
 .landing-actions { border:0;min-height:clamp(180px,34vh,320px);gap:14px;background:none; }
 .landing-actions button { border:1px solid var(--line-strong);border-radius:18px;color:var(--text); }
 .landing-actions .launch-primary { background:#143632;border-color:#2d655a; }

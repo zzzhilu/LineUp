@@ -1,4 +1,4 @@
-/* Local ISO BMFF metadata, lineup-build:2026.12.17.10 */
+/* Local ISO BMFF metadata, lineup-build:2026.12.18.1 */
 'use strict';
 (() => {
   const maxMetadata = 16 * 1024 * 1024;

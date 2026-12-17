@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.10 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.1 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
