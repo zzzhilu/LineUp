@@ -1,0 +1,61 @@
+// Disposable browser profiles and synthetic local video only.
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import {webkit,chromium} from '../.qa/node_modules/playwright-core/index.mjs';
+
+const bytes=readFileSync('.qa/ramp.mp4');
+const useWebKit=process.argv.includes('--webkit');
+const browser=useWebKit ? await webkit.launch() : await chromium.launch({channel:'chrome'});
+try {
+  const page=await browser.newPage({acceptDownloads:true,viewport:{width:1024,height:680}});
+  if (!useWebKit) await page.addInitScript(()=>Object.defineProperty(window,'showDirectoryPicker',{value:undefined}));
+  const errors=[],downloads=[],external=[];
+  page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
+  page.on('download',d=>downloads.push(d));
+  page.on('request',r=>{
+    const url=new URL(r.url());
+    if(url.protocol.startsWith('http') && (url.hostname!=='127.0.0.1'||r.method()!=='GET')) external.push(r.url());
+  });
+  page.setDefaultTimeout(15000);
+  await page.goto('http://127.0.0.1:8080/');
+  assert.match(await page.innerText('#browserAdvice'),/無法自動建立/);
+  await page.click('#downloadGuide summary');
+  assert.match(await page.innerText('#landingGuide'),/專用資料夾/);
+  await page.locator('#videoInput').setInputFiles(['A','B','C'].map(n=>({name:n+'.mp4',mimeType:'video/mp4',buffer:bytes})));
+  await page.waitForSelector('.session-item');
+  await page.waitForFunction(()=>document.querySelector('#video').readyState>=2);
+  await page.click('.roster-button[data-student-index="1"]');
+  await page.click('.roster-button[data-student-index="2"]');
+  await page.click('#deliver');
+  assert.equal(await page.isEnabled('#btnStartOrganize'),false);
+  await page.check('#confirmDownloads');
+  await page.selectOption('#recipient','0');
+  assert.equal(await page.isChecked('#confirmDownloads'),false);
+  await page.selectOption('#recipient','all');
+  await page.check('#confirmDownloads');
+  assert.match(await page.innerText('#deliverySize'),/2 份/);
+  await page.screenshot({path:'.qa/screens/download.png'});
+  await page.click('#btnStartOrganize');
+  await page.waitForSelector('#btnStartOrganize[data-state=done]');
+  assert.match(await page.innerText('#organizeProgressTitle'),/2 \/ 2/);
+  const verify=async (i,name)=>{
+    if (!downloads[i]) await page.waitForEvent('download');
+    const d=downloads[i];
+    assert.equal(d.suggestedFilename(),name);
+    assert.deepEqual(readFileSync(await d.path()),bytes);
+  };
+  await verify(0,'學員1_A.mp4');
+  await verify(1,'學員2_A.mp4');
+  await page.click('#downloadReview summary');
+  await page.locator('#downloadRetries button').first().click();
+  await verify(2,'學員1_A.mp4');
+  await page.click('#btnStartOrganize');
+  await page.click('#deliver');
+  assert.equal(await page.isChecked('#confirmDownloads'),false);
+  await page.click('#listOnly');
+  if(!downloads[3]) await page.waitForEvent('download');
+  assert.match(downloads[3].suggestedFilename(),/交片清單.csv/);
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(external,[]);
+  console.log('Local downloads verified',browser.browserType().name(),downloads.length);
+} finally { await browser.close(); }

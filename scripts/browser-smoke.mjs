@@ -20,7 +20,7 @@ try {
   for (const [width,height] of [[375,667],[1024,650],[1363,936]]) {
     await page.setViewportSize({width,height});
     const notice=page.locator('.browser-note');
-    assert.match(await notice.innerText(),/Chrome.*Edge[\s\S]*Safari.*CSV/);
+    assert.match(await notice.innerText(),/Chrome.*Edge/);
     const box=await notice.boundingBox();
     const launch=await page.locator('#btnOpenSession').boundingBox();
     assert.ok(box.x>=0 && box.x+box.width<=width && box.y>=0 && box.y+box.height<=launch.y && launch.y<height);
@@ -233,3 +233,4 @@ try {
 } finally {
   await browser.close();
 }
+await import('./download-smoke.mjs');

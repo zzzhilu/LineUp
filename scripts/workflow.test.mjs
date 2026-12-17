@@ -251,3 +251,27 @@ test('undo follows drawing order across visible frames and clear preserves offsc
   ctx.clearVisibleAnnotations();
   assert.deepEqual([...a.annotations.map(group=>group.timestamp)],[3.51]);
 });
+
+test('flat download plan emits all copies once, collision safe, excludes rejected and pending, keeps original file',async()=>{
+  const {ctx:c,a,load}=setup();await load(60);a.delivery=true;
+  for(const tab of a.tabs) Object.assign(tab,{assignments:[0,1],fileName:'same.MP4'});
+  a.tabs[0].rejected=true;
+  a.tabs[1].pendingNames=['old'];
+  const entries=c.deliveryDownloads(c.buildOrganizationPlan());
+  assert.equal(entries.length,116);
+  assert.equal(entries[0].name,'學員1_same.MP4');
+  assert.equal(entries[2].name,'學員1_same (2).MP4');
+  assert.equal(entries[0].file,a.tabs[2].file);
+  assert.equal(new Set(entries.map(x=>x.name)).size,116);
+  assert.ok(entries.every(x=>x.name.endsWith('.MP4')));
+});
+test('delivery mode uses capabilities first and keeps mobile CSV fallback',()=>{
+  const {ctx:c}=setup();
+  c.HTMLAnchorElement=class {get download(){return '';}};
+  c.navigator.userAgent='Macintosh Version/18.0 Safari/605.1.15';
+  assert.equal(c.downloadMode(),'local');
+  c.navigator.userAgent='iPhone Safari/605.1.15';
+  assert.equal(c.downloadMode(),'csv');
+  c.isSecureContext=true;c.showDirectoryPicker=()=>{};
+  assert.equal(c.downloadMode(),'direct');
+});

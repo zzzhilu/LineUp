@@ -1,4 +1,4 @@
-/* LineUp — surf coach instrument panel. lineup-build:2026.12.18.1 */
+/* LineUp — surf coach instrument panel. lineup-build:2026.12.18.2 */
 :root {
   color-scheme: dark;
   --bg: #0b1014;
@@ -1614,3 +1614,14 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
 #rosterForm footer { display:flex;justify-content:flex-end;gap:8px;margin-top:20px; }
 #rosterForm button { padding:0 16px;height:36px;border:1px solid var(--line-strong); }
 @media(max-width:420px) { #rosterFields { grid-template-columns:1fr; } }
+
+.browser-note.limited { background:linear-gradient(115deg,#ff925911,transparent),var(--panel);border-color:#ff925955; }
+.browser-note.limited :is(svg,h2),#downloadConsent label { color:var(--orange); }
+#downloadGuide,#downloadConsent,#downloadReview { font-size:14px;line-height:1.6;margin-top:10px; }
+#downloadGuide summary,#downloadConsent summary,#downloadReview summary { cursor:pointer;color:var(--green);font-weight:600; }
+#downloadConsent label { display:flex;align-items:center;gap:8px;margin:10px 0;cursor:pointer; }
+#downloadConsent input { width:18px;height:18px; }
+#listOnly,#stopDownloads,#downloadRetries button { padding:7px 10px;border:1px solid var(--line-strong);color:var(--text); }
+#downloadRetries { display:grid;gap:4px;max-height:190px;overflow:auto;margin-top:8px; }
+#downloadRetries button { overflow-wrap:anywhere;text-align:left; }
+#deliveryPanel { display:flow-root; }
