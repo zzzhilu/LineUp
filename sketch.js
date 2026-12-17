@@ -1,4 +1,4 @@
-/* LineUp annotation overlay — native Canvas 2D, event-driven. lineup-build:2026.08.03.14 */
+/* LineUp annotation overlay — native Canvas 2D, event-driven. lineup-build:2026.12.17.5 */
 'use strict';
 
 const ANNOTATION_DISPLAY_DURATION_SECONDS = 2.5;
@@ -105,6 +105,7 @@ globalThis.LineUpAnnotationWindow = Object.freeze({
   }
 
   function frameTime(time) {
+    if (APP.frameTime) return APP.frameTime(time);
     const fps = Math.max(1, Number(APP.FRAME_STEP ? 1 / APP.FRAME_STEP : 30) || 30);
     return Math.round(time * fps) / fps;
   }

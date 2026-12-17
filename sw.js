@@ -1,5 +1,5 @@
 /* LineUp application shell — local-first, atomic version updates. */
-const BUILD_VERSION = '2026.08.03.14';
+const BUILD_VERSION = '2026.12.17.5';
 const SCOPE_URL = new URL(self.registration.scope);
 // Cache Storage is shared by every service-worker scope on the origin. Keep the
 // complete path encoded, and length-prefix it so one scope can never be the
@@ -24,6 +24,7 @@ const VERSIONED_ASSET = `?v=${BUILD_VERSION}`;
 const APP_SHELL_PATHS = [
   `./${VERSIONED_ASSET}`,
   `./style.css${VERSIONED_ASSET}`,
+  `./media-index.js${VERSIONED_ASSET}`,
   `./app.js${VERSIONED_ASSET}`,
   `./sketch.js${VERSIONED_ASSET}`,
   `./favicon.png${VERSIONED_ASSET}`,
@@ -154,6 +155,7 @@ async function validateShellResponse(url, response) {
       'manifest.webmanifest',
       'favicon.png',
       'apple-touch-icon.png',
+      'media-index.js',
       'app.js',
       'sketch.js',
     ].map((path) => `${path}${VERSIONED_ASSET}`);
@@ -164,7 +166,8 @@ async function validateShellResponse(url, response) {
   }
 
   if (
-    pathname.endsWith('/app.js')
+    pathname.endsWith('/media-index.js')
+    || pathname.endsWith('/app.js')
     || pathname.endsWith('/sketch.js')
     || pathname.endsWith('/style.css')
   ) {
