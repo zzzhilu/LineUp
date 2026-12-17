@@ -1,4 +1,4 @@
-/* LineUp — surf coach instrument panel. lineup-build:2026.12.17.7 */
+/* LineUp — surf coach instrument panel. lineup-build:2026.12.17.8 */
 :root {
   color-scheme: dark;
   --bg: #0b1014;
@@ -1356,7 +1356,7 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
   width:100%; height:100vh; height:100dvh; overflow:hidden; display:grid;
   grid-template-rows:48px minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);
 }
-.topbar,.topbar-left,.topbar-right,.wordmark,.clip-identity,.session-button,.fps-control,
+.topbar,.topbar-left,.topbar-right,.wordmark,.clip-identity,.fps-control,
 .transport-row,.transport-main,.speed-group,.loop-controls,.review-strip,.decisions,.status-bar,
 .session-panel-header,.session-panel-actions,.roster-button,.session-flags,.wave-item {
   display:flex;align-items:center;gap:5px;min-width:0;
@@ -1384,13 +1384,10 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
 #deliver,.apply { background:var(--green);color:#082420;font-weight:750;padding:0 15px;margin-left:6px; }
 #deliver:hover,.apply:hover { background:#9ff4de; }
 .workspace-core {
-  --tools:58px;--list:0px; position:relative; min-height:0;min-width:0;overflow:hidden;
+  --tools:58px;--list:clamp(232px,17vw,310px); position:relative; min-height:0;min-width:0;overflow:hidden;
   display:grid;grid-template-columns:var(--tools) minmax(0,1fr) var(--list);
   grid-template-rows:minmax(0,1fr);grid-template-areas:"tools stage playlist";
 }
-.has-list .workspace-core { --list:clamp(232px,17vw,310px); }
-.no-tools .workspace-core { --tools:0px; }
-.no-tools .tool-rail { display:none; }
 .stage-wrapper { grid-area:stage; }
 .stage video { width:100%;height:100%; }
 .stage.scrub-mode { cursor:ew-resize;touch-action:none;user-select:none; }
@@ -1507,8 +1504,7 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
   .topbar { gap:4px; }
 }
 @media(max-width:949px) {
-  .has-list .workspace-core { --list:0px; }
-  .session-panel { grid-area:auto;position:absolute;inset:0 0 0 auto;width:min(310px,85vw);z-index:30;box-shadow:-6px 0 20px #0007; }
+  .workspace-core { --list:210px; }
   .wordmark,.loop-controls span,.topbar .utility-icon-button { display:none; }
   .topbar button,.transport-row button,.review-strip button { padding:0 5px; }
   .topbar-right { gap:1px; }
@@ -1521,7 +1517,7 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
   .workspace-core { --tools:46px; }
   .tool-rail { padding:4px 2px; }
   .topbar { padding:0 4px; }
-  .session-button span,.topbar #btnPresentation,.topbar #btnSnapshot,#activeFileName { display:none; }
+  .topbar #btnPresentation,.topbar #btnSnapshot,#activeFileName { display:none; }
   #deliver { font-size:12px;padding:0 6px;margin:0; }
   .clip-identity button { min-width:22px; }
   #position { font-size:10px; }
@@ -1547,3 +1543,21 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
 #mediaFailure { position:absolute;z-index:10;inset:0;background:var(--bg);display:grid;place-content:center;text-align:center;gap:14px;padding:20px;overflow-wrap:anywhere; }
 #mediaFailure button { padding:10px;background:var(--panel-raised);margin:4px; }
 #mediaFailure button:hover { color:var(--green); }
+
+@media (max-width:640px) {
+  .workspace:not(.presentation-mode) .workspace-core {
+    grid-template-columns:var(--tools) minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr) min(40%,185px);
+    grid-template-areas:"tools stage" "tools playlist";
+  }
+  .session-panel {
+    grid-template-columns:minmax(0,1fr) auto;
+    grid-template-rows:auto auto minmax(0,1fr);
+    border-top:1px solid var(--line);
+  }
+  .session-panel-header { padding:0 5px; }
+  .session-summary { padding:0 5px;align-self:center; }
+  .session-list { grid-column:1/-1; }
+  .session-panel-footer { grid-area:2/2; padding:2px; }
+  .sorting { padding:0 4px; }
+}
