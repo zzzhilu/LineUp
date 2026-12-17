@@ -1,5 +1,5 @@
 /* LineUp application shell — local-first, atomic version updates. */
-const BUILD_VERSION = '2026.12.17.8';
+const BUILD_VERSION = '2026.12.17.9';
 const SCOPE_URL = new URL(self.registration.scope);
 // Cache Storage is shared by every service-worker scope on the origin. Keep the
 // complete path encoded, and length-prefix it so one scope can never be the
@@ -421,5 +421,24 @@ self.addEventListener('message', (event) => {
         });
       }
     })());
+  }
+});
+
+// Bridge a browser reload without persisting local video data to disk.
+// Random per-navigation tokens isolate simultaneous review tabs.
+const pendingReviews = new Map();
+self.addEventListener('message', event => {
+  const { type, token, sources } = event.data || {};
+  if (!token || typeof token !== 'string') return;
+  if (type === 'HOLD_REVIEW' && Array.isArray(sources)) {
+    const expiry = setTimeout(() => pendingReviews.delete(token), 60000);
+    pendingReviews.set(token, { sources, expiry });
+  } else if (type === 'TAKE_REVIEW') {
+    const review = pendingReviews.get(token);
+    if (review) {
+      clearTimeout(review.expiry);
+      pendingReviews.delete(token);
+    }
+    event.ports[0]?.postMessage(review?.sources || []);
   }
 });

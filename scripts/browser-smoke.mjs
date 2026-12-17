@@ -121,6 +121,19 @@ try {
   assert.equal(await page.innerText('#position'),'2 / 60');
   await page.keyboard.press('Shift+ArrowRight');
   await verifyFrame(10);
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  for (const key of ['F5','Control+r','Meta+r']) {
+    await page.keyboard.press(key);
+    assert.match(await page.innerText('#toast'), /保留目前畫面/);
+    await verifyFrame(10);
+  }
+  await page.reload();
+  await waitVideo();
+  assert.equal(await page.innerText('#position'),'2 / 60');
+  await verifyFrame(10);
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.click('#returnHome');
+  assert.ok(await page.locator('#workspace').isVisible());
   await page.keyboard.press('x');
   await waitVideo();
   await page.click('#deliver');
@@ -138,6 +151,13 @@ try {
     const v=document.querySelector('#video').getBoundingClientRect();
     return Math.abs(v.left+v.right-innerWidth)<2;
   });
+  await page.keyboard.press('Escape');
+  await page.locator('#returnHome').waitFor({state:'visible'});
+  page.once('dialog', dialog => dialog.accept());
+  await page.click('#returnHome');
+  await page.locator('#landing').waitFor({state:'visible'});
+  await page.reload();
+  await page.locator('#landing').waitFor({state:'visible'});
   // Also exercise opening an extracted review build from disk.
   await page.goto(new URL('../dist/index.html',import.meta.url).href);
   await page.locator('#videoInput').setInputFiles(files.slice(0,2));
