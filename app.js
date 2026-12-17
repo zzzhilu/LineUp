@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.08.03.14 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.1 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -45,7 +45,9 @@ window.APP = {
   pendingAnglePoints: [],
   isDrawing: false,
   isPlaying: false,
-  roster: loadRoster(),
+  roster: defaultRoster(),
+  history: [],
+  sessionId: newSessionId(),
   globalAudio: loadGlobalAudioPreference(),
   sourceDirectoryHandle: null,
   sourceDirectoryName: '',
@@ -249,6 +251,10 @@ Object.defineProperties(APP, {
 
 APP.annotationTolerance = annotationTolerance;
 
+function newSessionId() {
+  return crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+}
+
 function defaultRoster() {
   return Array.from({ length: 8 }, (_, index) => `學員${String.fromCharCode(65 + index)}`);
 }
@@ -263,11 +269,40 @@ function loadRoster() {
   return defaultRoster();
 }
 
-function saveRoster() {
-  try {
-    localStorage.setItem('lineup-roster', JSON.stringify(APP.roster));
-  } catch {
-    // The app still works when browser storage is unavailable.
+// The old global roster is only a hint for restoring legacy assignments.
+function confirmRoster(names) {
+  if (!Array.isArray(names) || names.length !== 8 ||
+      names.some(name => typeof name !== 'string' || !name.trim())) throw new Error('學員名單格式錯誤');
+  return names.map(name => name.trim().slice(0, 24));
+}
+
+function setSessionRoster(names) {
+  APP.roster = confirmRoster(names);
+  APP.tabs.forEach(tab => {
+    tab.roster = [...APP.roster];
+    tab.sessionId = APP.sessionId;
+    schedulePersist(tab);
+  });
+}
+
+function restoreRoster(tabs) {
+  if (!APP.tabs.length) {
+    APP.history.length = 0;
+    const first = tabs.find(tab => tab.roster && tab.assignments.length) || tabs.find(tab => tab.roster);
+    APP.sessionId = first?.sessionId || newSessionId();
+    APP.roster = first?.roster || defaultRoster();
+  }
+  for (const tab of tabs) {
+    // Unverified names never silently turn into recipients from another class.
+    if (tab.assignments.length && (!tab.roster || tab.roster.some((n,i) => n !== APP.roster[i]) ||
+        tab.sessionId !== APP.sessionId)) {
+      const names = tab.roster || loadRoster();
+      tab.pendingNames = tab.assignments.map(i => names[i]);
+      tab.assignments = [];
+      tab.rejected = false;
+    }
+    tab.sessionId = APP.sessionId;
+    tab.roster = [...APP.roster];
   }
 }
 
@@ -551,6 +586,9 @@ async function readPersistedState(key) {
 function serializableTab(tab) {
   return {
     key: tab.key,
+    sessionId: tab.sessionId,
+    roster: tab.roster,
+    pendingNames: tab.pendingNames || [],
     fileName: tab.fileName,
     relativePath: tab.relativePath,
     fileSize: tab.file.size,
@@ -648,6 +686,8 @@ async function flushSessionPersistence() {
 
 function schedulePersist(tab = getActiveTab(), delay = 250) {
   if (!tab?.hydrated) return;
+  // Position updates cannot keep deferring a pending classification write.
+  if (delay >= 500 && APP._persistTimers.has(tab.id)) return;
   clearTimeout(APP._persistTimers.get(tab.id));
   dom.autosaveStatus.lastChild.textContent = ' 儲存中';
   const timer = setTimeout(() => {
@@ -662,6 +702,9 @@ function hydrateTab(tab, saved) {
     tab.hydrated = true;
     return;
   }
+  tab.sessionId = saved.sessionId;
+  if (saved.roster) tab.roster = confirmRoster(saved.roster);
+  tab.pendingNames = Array.isArray(saved.pendingNames) ? saved.pendingNames.map(String) : [];
   tab.currentTime = Math.max(0, Number(saved.currentTime) || 0);
   tab.duration = Math.max(0, Number(saved.duration) || 0);
   tab.fps = COMMON_FPS.includes(Number(saved.fps)) ? Number(saved.fps) : tab.fps;
@@ -852,6 +895,7 @@ async function addFiles(
     APP.sourceDirectoryHandle = rootDirectoryHandle || null;
     APP.sourceDirectoryName = rootDirectoryHandle?.name || '';
   }
+  restoreRoster(tabs);
   APP.tabs.push(...tabs);
   dom.landing.classList.add('hidden');
   dom.workspace.classList.remove('hidden');
@@ -922,7 +966,7 @@ async function activateTab(id) {
   APP.currentStroke = [];
   APP.pendingAnglePoints = [];
   enforceMemoryWindow();
-  const generation = ++APP._loadGeneration;
+  ++APP._loadGeneration;
   dom.video.dataset.tabId = String(id);
   dom.video.src = tab.objectURL;
   dom.video.load();
@@ -934,13 +978,7 @@ async function activateTab(id) {
   setSessionPanel(false);
   updateStageInteraction();
 
-  await new Promise((resolve) => {
-    const done = () => resolve();
-    dom.video.addEventListener('loadedmetadata', done, { once: true });
-    dom.video.addEventListener('error', done, { once: true });
-  });
 
-  if (generation !== APP._loadGeneration || APP.activeTabId !== id) return;
 }
 
 function navigateAdjacentVideo(offset) {
@@ -1050,7 +1088,7 @@ function renderSession() {
 
     const flags = document.createElement('span');
     flags.className = 'session-flags';
-    tab.assignments.forEach((rosterIndex) => {
+    if (!tab.rejected) tab.assignments.forEach((rosterIndex) => {
       const flag = document.createElement('span');
       flag.className = 'session-flag student';
       flag.dataset.studentIndex = String(rosterIndex + 1);
@@ -1060,6 +1098,12 @@ function renderSession() {
       flag.textContent = APP.roster[rosterIndex];
       flags.appendChild(flag);
     });
+    if (tab.pendingNames?.length && !tab.rejected) {
+      const flag = document.createElement('span');
+      flag.className = 'session-flag star';
+      flag.textContent = '待核對';
+      flags.appendChild(flag);
+    }
     if (tab.starred) {
       const flag = document.createElement('span');
       flag.className = 'session-flag star';
@@ -1711,6 +1755,35 @@ window.onAnnotationChange = function onAnnotationChange() {
 };
 
 /* Triage */
+function editRoster(){
+  const input = prompt('依序編輯本場 1–8 號學員，使用逗號分隔。已分配的影片會一併更新。', APP.roster.join(', '));
+  if (!input) return;
+  try {
+    const names = confirmRoster(input.split(/[,，]/));
+    if (new Set(names.map(name => name.normalize().toLowerCase())).size !== 8) throw new Error('請使用不同的姓名或暱稱');
+    if (APP.tabs.some(t => t.assignments.length) && !confirm('確認套用到目前場次所有指派？')) return;
+    setSessionRoster(names);
+    APP.history.length = 0;
+    renderRoster(); renderSession(); updateTriageUI();
+  } catch (e) { showToast(e.message); }
+}
+function rememberDecision(tab) {
+  const {id,rejected,starred,assignments,pendingNames,kept} = tab;
+  APP.history.push({id,rejected,starred,assignments:[...assignments],pendingNames,kept});
+  if (APP.history.length > 100) APP.history.shift();
+}
+function undoDecision() {
+  let prior, tab;
+  while ((prior = APP.history.pop())) {
+    tab = APP.tabs.find(t => t.id === prior.id);
+    if (tab) break;
+  }
+  if (!tab) return showToast('尚無分類可復原');
+  Object.assign(tab, prior);
+  if (tab.id !== APP.activeTabId) activateTab(tab.id);
+  renderRoster(); renderSession(); updateTriageUI(); schedulePersist(tab);
+  showToast('已復原分類 · ' + tab.fileName);
+}
 function renderRoster() {
   const tab = getActiveTab();
   dom.rosterList.replaceChildren();
@@ -1719,7 +1792,7 @@ function renderRoster() {
     button.type = 'button';
     button.className = `roster-button${tab?.assignments.includes(index) ? ' assigned' : ''}`;
     button.setAttribute('aria-pressed', String(Boolean(tab?.assignments.includes(index))));
-    button.dataset.tooltip = `標給${name}（${index + 1}）；雙擊改名`;
+    button.dataset.tooltip = `標給${name}（${index + 1}）；可複選`;
     button.dataset.studentIndex = String(index + 1);
     const rosterColor = ROSTER_COLORS[index % ROSTER_COLORS.length];
     button.style.setProperty('--roster-color', rosterColor.color);
@@ -1733,17 +1806,6 @@ function renderRoster() {
     label.textContent = name;
     button.append(key, label);
     button.addEventListener('click', () => toggleAssignment(index));
-    button.addEventListener('dblclick', (event) => {
-      event.preventDefault();
-      const next = prompt('學員名稱', APP.roster[index]);
-      if (next?.trim()) {
-        APP.roster[index] = next.trim().slice(0, 24);
-        saveRoster();
-        renderRoster();
-        renderSession();
-        updateTriageUI();
-      }
-    });
     dom.rosterList.appendChild(button);
   });
 }
@@ -1751,6 +1813,8 @@ function renderRoster() {
 function toggleAssignment(index) {
   const tab = getActiveTab();
   if (!tab) return;
+  rememberDecision(tab);
+  tab.pendingNames = [];
   if (tab.assignments.includes(index)) tab.assignments = tab.assignments.filter((value) => value !== index);
   else tab.assignments.push(index);
   tab.assignments.sort((a, b) => a - b);
@@ -1765,8 +1829,8 @@ function toggleAssignment(index) {
 function toggleRejected() {
   const tab = getActiveTab();
   if (!tab) return;
+  rememberDecision(tab);
   tab.rejected = !tab.rejected;
-  if (tab.rejected) tab.assignments = [];
   renderRoster();
   updateTriageUI();
   renderSession();
@@ -1776,6 +1840,7 @@ function toggleRejected() {
 function toggleStarred() {
   const tab = getActiveTab();
   if (!tab) return;
+  rememberDecision(tab);
   tab.starred = !tab.starred;
   updateTriageUI();
   renderSession();
@@ -1790,7 +1855,8 @@ function updateTriageUI() {
     dom.currentAssignment.textContent = '未標記學員';
     return;
   }
-  const labels = tab.assignments.map((index) => APP.roster[index]);
+  const labels = tab.rejected ? [] : tab.assignments.map((index) => APP.roster[index]);
+  if (!tab.rejected && tab.pendingNames?.length) labels.push('請重新指派 · 原名單 ' + tab.pendingNames.join(' / '));
   if (tab.rejected) labels.push('淘汰');
   if (tab.starred) labels.push('重點');
   dom.currentAssignment.textContent = labels.length ? labels.join(' · ') : '未標記學員';
@@ -1855,7 +1921,10 @@ function applyImportedState(tab, imported) {
   if (Array.isArray(imported.waveMarkers)) tab.waves = imported.waveMarkers.filter(validWave);
   if (Number.isFinite(Number(imported.currentTime))) tab.currentTime = Math.max(0, Number(imported.currentTime));
   if (SPEEDS.includes(Number(imported.playbackRate))) tab.playbackRate = Number(imported.playbackRate);
-  if (COMMON_FPS.includes(Number(imported.fps))) tab.fps = Number(imported.fps);
+  if (COMMON_FPS.includes(Number(imported.fps))) {
+    tab.fps = Number(imported.fps);
+    tab.fpsMode = imported.fpsMode === 'manual' ? 'manual' : 'auto';
+  }
   if (imported.loop && typeof imported.loop === 'object') {
     tab.loop = {
       in: Number.isFinite(imported.loop.in) ? imported.loop.in : null,
@@ -1864,7 +1933,8 @@ function applyImportedState(tab, imported) {
     };
   }
   if (Array.isArray(imported.assignments)) {
-    tab.assignments = imported.assignments.map(Number).filter((value) => value >= 0 && value < 8);
+    tab.assignments = [...new Set(imported.assignments)];
+    tab.pendingNames = Array.isArray(imported.pendingNames) ? imported.pendingNames.map(String) : [];
   }
   tab.rejected = Boolean(imported.rejected);
   tab.starred = Boolean(imported.starred);
@@ -1905,18 +1975,33 @@ async function importJSON(file) {
       tab.annotations = data;
       schedulePersist(tab, 0);
     } else if ((data.version === 2 || data.version === 3) && Array.isArray(data.tabs)) {
-      if (data.version === 3 && Array.isArray(data.roster) && data.roster.length === 8) {
-        APP.roster = data.roster.map((name, index) => String(name || `學員${String.fromCharCode(65 + index)}`).slice(0, 24));
-        saveRoster();
-      }
-      let matched = 0;
-      for (const imported of data.tabs) {
-        const tab = findImportedTab(imported);
+      const matches = new Map();
+      for (const record of data.tabs) {
+        const tab = findImportedTab(record);
         if (!tab) continue;
-        applyImportedState(tab, imported);
-        matched += 1;
+        if (matches.has(tab)) throw new Error('多筆資料指向同一影片，請核對檔案');
+        if (record.assignments != null && (!Array.isArray(record.assignments) ||
+            record.assignments.some(i => !Number.isInteger(i) || i < 0 || i >= 8))) throw new Error('學員編號錯誤');
+        matches.set(tab,record);
       }
-      if (!matched) throw new Error('匯入檔內的檔名與目前場次不相符');
+      if (!matches.size) throw new Error('匯入檔內的檔名與目前場次不相符');
+      const names = data.roster ? confirmRoster(data.roster) : null;
+      const rosterChanges = names && names.some((n,i) => n !== APP.roster[i]);
+      if (rosterChanges && matches.size !== APP.tabs.length) {
+        throw new Error('部分影片與名單不符，未變更場次。請先開啟同一堂課的影片。');
+      }
+      if (!names && [...matches.values()].some(r=>r.assignments?.length)) throw new Error('備份缺少學員名單');
+      if (!confirm(`比對到 ${matches.size} / ${data.tabs.length} 支影片。確定還原分析與分類？` +
+          (rosterChanges ? '\n本場名單將更新為 ' + names.join('、') : ''))) return;
+      APP.history.length = 0;
+      if (rosterChanges) setSessionRoster(names);
+      for (const [tab,record] of matches) applyImportedState(tab,record);
+      const active = getActiveTab();
+      if (matches.has(active)) {
+        dom.video.pause();
+        dom.video.currentTime = Math.min(active.currentTime,active.duration);
+        dom.video.playbackRate = active.playbackRate;
+      }
     } else {
       throw new Error('不支援的資料格式');
     }
@@ -1943,7 +2028,7 @@ function exportCSV() {
       tab.fileName,
       tab.relativePath,
       tab.played ? '是' : '否',
-      tab.assignments.map((value) => APP.roster[value]).join(' / '),
+      tab.rejected ? '' : tab.assignments.map((value) => APP.roster[value]).join(' / '),
       tab.rejected ? '是' : '否',
       tab.starred ? '是' : '否',
       tab.waves.length,
@@ -1990,13 +2075,15 @@ function organizationStats() {
 }
 
 function sanitizePathSegment(value, fallback = '未命名') {
-  let safe = String(value || '')
+  let safe = String(value || '').normalize()
     .replace(/[\u0000-\u001f<>:"/\\|?*]/g, '_')
     .replace(/[. ]+$/g, '')
     .trim();
   if (!safe) safe = fallback;
   if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(safe)) safe = `_${safe}`;
-  return safe.slice(0, 96);
+  const extension = safe.match(/\.[A-Za-z0-9]{1,8}$/)?.[0] || '';
+  const base = safe.slice(0,safe.length-extension.length);
+  return Array.from(base).slice(0, 80-extension.length).join('').replace(/[. ]+$/g,'') + extension;
 }
 
 function splitOutputFileName(name) {
@@ -2264,6 +2351,7 @@ async function resetSessionAfterOrganization() {
     releaseTabMemory(tab);
   });
   APP._persistTimers.clear();
+  APP.history.length = 0;
   APP.tabs = [];
   APP.activeTabId = null;
   APP.sourceDirectoryHandle = null;
@@ -3735,6 +3823,17 @@ async function setupPWA() {
   }
 }
 
+function fitStage() {
+  const {videoWidth:w,videoHeight:h} = dom.video;
+  if (!(w && h)) return;
+  const scale = Math.min(dom.stageWrapper.clientWidth/w,dom.stageWrapper.clientHeight/h);
+  if (!(scale>0)) return;
+  dom.stage.style.width = (w*scale)+'px';
+  dom.stage.style.height = (h*scale)+'px';
+}
+if (window.ResizeObserver) new ResizeObserver(fitStage).observe(dom.stageWrapper);
+window.addEventListener('resize',fitStage);
+dom.video.addEventListener('resize',fitStage);
 /* Event wiring */
 dom.btnOpenSession.addEventListener('click', openDirectorySession);
 dom.btnOpenVideo.addEventListener('click', () => dom.videoInput.click());
@@ -3821,6 +3920,8 @@ dom.btnClearLoop.addEventListener('click', clearLoop);
 dom.btnAddWave.addEventListener('click', toggleWaveMarker);
 dom.btnUndo.addEventListener('click', undoAnnotation);
 dom.btnClearFrame.addEventListener('click', clearFrameAnnotations);
+$('#editRoster').addEventListener('click', editRoster);
+$('#undoDecision').addEventListener('click', undoDecision);
 dom.btnReject.addEventListener('click', toggleRejected);
 dom.btnStar.addEventListener('click', toggleStarred);
 dom.btnVolume.addEventListener('click', () => setVolumePopover(!isVolumePopoverOpen()));
@@ -4101,6 +4202,7 @@ window.addEventListener('blur', () => {
 dom.video.addEventListener('loadedmetadata', () => {
   const tab = getActiveTab();
   if (!tab || String(tab.id) !== dom.video.dataset.tabId) return;
+  fitStage();
   tab.duration = Number(dom.video.duration) || tab.duration;
   tab.width = dom.video.videoWidth;
   tab.height = dom.video.videoHeight;
@@ -4177,7 +4279,16 @@ document.addEventListener('keydown', (event) => {
     target?.isContentEditable ||
     target?.closest('input, textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]')
   );
-  if (dom.workspace.classList.contains('hidden')) return;
+  if (dom.workspace.classList.contains('hidden') || event.isComposing || event.defaultPrevented ||
+      dom.organizeDialog?.open || APP._organizeRunning || editingTarget || event.altKey) return;
+  if (event.ctrlKey || event.metaKey) {
+    if (event.code === 'KeyZ' && !event.repeat && !event.shiftKey) {
+      event.preventDefault();
+      if (APP.currentTool === 'scrub') undoDecision();
+      else undoAnnotation();
+    }
+    return;
+  }
   if (event.code === 'Escape') {
     if (editingTarget) return;
     if (dom.workspace.classList.contains('presentation-mode')) setPresentationMode(false);
@@ -4203,7 +4314,7 @@ document.addEventListener('keydown', (event) => {
     return;
   }
 
-  if (target?.closest('input, textarea, select, button, [contenteditable]')) return;
+  if (target?.closest('button') && ['Space','Enter'].includes(event.code)) return;
 
   switch (event.code) {
     case 'Space':
@@ -4272,12 +4383,6 @@ document.addEventListener('keydown', (event) => {
     case 'KeyV':
       if (toggleCommand) setTool('guide-v');
       break;
-    case 'KeyZ':
-      if ((event.ctrlKey || event.metaKey) && toggleCommand) {
-        event.preventDefault();
-        undoAnnotation();
-      }
-      break;
     default:
       if (/^Digit[1-8]$/.test(event.code) && toggleCommand) {
         toggleAssignment(Number(event.code.slice(-1)) - 1);
@@ -4310,7 +4415,12 @@ window.addEventListener('focus', () => {
   if (navigator.onLine) checkForPWAUpdate();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
+  if (document.visibilityState !== 'visible') {
+    for (const tab of APP.tabs) {
+      if (tab.id === APP.activeTabId || APP._persistTimers.has(tab.id)) void persistTab(tab);
+    }
+    return;
+  }
   requestActiveShellVersion();
   if (navigator.onLine) checkForPWAUpdate();
 });

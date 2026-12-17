@@ -16,7 +16,6 @@ const publicAssets = [
   'sketch.js',
   'style.css',
   'sw.js',
-  'vendor',
 ];
 
 await rm(outputDirectory, { force: true, recursive: true });
