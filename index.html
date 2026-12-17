@@ -6,12 +6,12 @@
   <meta name="theme-color" content="#141414">
   <meta name="description" content="LineUp 是給衝浪教練使用的本機優先影片分析、逐格標註與團練分類工具。">
   <!-- 每次上線部署時遞增此版本，已開啟的 LineUp 才能主動提示更新。 -->
-  <meta name="lineup-version" content="2026.12.17.7">
+  <meta name="lineup-version" content="2026.12.17.8">
   <title>LineUp｜衝浪教學影像分析</title>
-  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.12.17.7">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.12.17.7">
-  <link rel="manifest" href="manifest.webmanifest?v=2026.12.17.7">
-  <link rel="stylesheet" href="style.css?v=2026.12.17.7">
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.12.17.8">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.12.17.8">
+  <link rel="manifest" href="manifest.webmanifest?v=2026.12.17.8">
+  <link rel="stylesheet" href="style.css?v=2026.12.17.8">
 </head>
 <body>
   <section id="landing" class="landing">
@@ -124,19 +124,6 @@
     <header class="topbar">
       <div class="topbar-left">
         <strong class="wordmark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13c5 0 6-9 14-9 3 0 5 2 6 5-4-3-8-1-8 2s4 4 8 4M2 18c5 0 6-3 8-3s3 5 12 5"/></svg>LineUp</strong>
-        <button id="toggleTools" aria-expanded="true" aria-controls="toolRail" data-tooltip="顯示或收起分析工具">工具</button>
-        <button
-          id="btnSession"
-          class="topbar-button session-button tooltip-bottom"
-          type="button"
-          data-tooltip="顯示或收起影片清單"
-          aria-label="顯示或收起影片清單"
-          aria-expanded="false"
-          aria-controls="sessionPanel"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/></svg>
-          <span>清單</span>
-        </button>
       </div>
 
       <div class="clip-identity" aria-live="polite">
@@ -403,23 +390,23 @@
               id="btnUndo"
               class="rail-button tooltip-left"
               type="button"
-              data-tooltip="復原上一筆（Ctrl / ⌘ Z）"
-              aria-label="復原上一筆標註，快捷鍵 Ctrl Z"
+              data-tooltip="移除畫面上最後畫的一筆（繪圖模式 Ctrl / ⌘ Z）"
+              aria-label="復原最後一筆可見標註"
             >復原</button>
             <button
               id="btnClearFrame"
               class="rail-button danger tooltip-left"
               type="button"
-              data-tooltip="清除此格標註"
-              aria-label="清除目前畫格的全部標註"
-            >清除此格</button>
+              data-tooltip="清除畫面上所有可見標註"
+              aria-label="清除畫面上所有可見標註"
+            >清除</button>
           </div>
         </section>
 
         <button id="showWaves" aria-expanded="false" data-tooltip="開啟浪段清單（M 標記起點和終點）">浪段 <span id="waveCount">0</span></button>
       </aside>
 
-      <aside id="sessionPanel" class="session-panel hidden" aria-label="場次影片">
+      <aside id="sessionPanel" class="session-panel" aria-label="場次影片">
         <header class="session-panel-header">
           <div>
             <p class="eyebrow">PLAYLIST</p>
@@ -444,13 +431,6 @@
               data-tooltip="選擇要加入的影片"
               aria-label="選擇要加入的影片"
             >
-            <button
-              id="btnCloseSession"
-              class="text-button tooltip-left"
-              type="button"
-              data-tooltip="關閉影片清單"
-              aria-label="關閉影片清單"
-            >關閉</button>
           </div>
         </header>
         <div id="sessionSummary" class="session-summary" aria-live="polite">尚未載入場次</div>
@@ -693,7 +673,7 @@
 
       <div class="status-bar">
         <span id="annotationCount">0 筆標註</span>
-        <span id="frameAnnotationHint" class="attention-text hidden">此格有標註</span>
+        <span id="frameAnnotationHint" class="attention-text hidden">畫面有標註</span>
         <span id="reviewNotice"></span>
         <span id="autosaveStatus" class="save-status">
           <span class="status-pip status-pip-green" aria-hidden="true"></span>
@@ -975,8 +955,8 @@
     <div id="tip" role="tooltip" class="hidden"></div>
   </main>
 
-  <script src="media-index.js?v=2026.12.17.7"></script>
-  <script src="app.js?v=2026.12.17.7"></script>
-  <script src="sketch.js?v=2026.12.17.7"></script>
+  <script src="media-index.js?v=2026.12.17.8"></script>
+  <script src="app.js?v=2026.12.17.8"></script>
+  <script src="sketch.js?v=2026.12.17.8"></script>
 </body>
 </html>

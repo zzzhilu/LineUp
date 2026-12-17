@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.7 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.8 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -116,9 +116,7 @@ const dom = {
   btnOpenVideo: $('#btnOpenVideo'),
   folderInput: $('#folderInput'),
   videoInput: $('#videoInput'),
-  btnSession: $('#btnSession'),
   sessionPanel: $('#sessionPanel'),
-  btnCloseSession: $('#btnCloseSession'),
   sessionList: $('#sessionList'),
   sessionSummary: $('#sessionSummary'),
   btnExportCsv: $('#btnExportCsv'),
@@ -568,11 +566,9 @@ function annotationHasContent(annotation) {
   );
 }
 
-function annotationForTime(time = dom.video.currentTime) {
-  time = APP.frameTime(time);
-  return APP.annotations.find(
-    (annotation) => Math.abs(Number(annotation.timestamp) - time) <= annotationTolerance()
-  ) || null;
+function visibleDrawingGroups() {
+  return window.LineUpAnnotationWindow.select(APP.annotations, dom.video.currentTime)
+    .filter(annotationHasContent);
 }
 
 /* IndexedDB */
@@ -983,7 +979,6 @@ async function appendFiles(
   dom.workspace.classList.remove('hidden');
   if (!active) {
     await activateTab(APP.tabs[0].id);
-    setSessionPanel(window.innerWidth>=1450 && tabs.length>1);
   } else {
     enforceMemoryWindow(); warmNext();
     renderSession(); updateTriageUI(); followActive();
@@ -1172,7 +1167,6 @@ function cancelMediaInteractionState() {
 
 async function activateTab(id) {
   if (id === APP.activeTabId && dom.video.currentSrc && !getActiveTab()?.problem) {
-    if (window.innerWidth < 950) setSessionPanel(false);
     return;
   }
 
@@ -1199,7 +1193,6 @@ async function activateTab(id) {
   renderTabs();
   renderSession();
   updateActiveUI();
-  if (window.innerWidth < 950) setSessionPanel(false);
   followActive();
   updateStageInteraction();
 
@@ -1247,7 +1240,6 @@ function closeTab(id) {
     dom.video.load();
     dom.workspace.classList.add('hidden');
     dom.landing.classList.remove('hidden');
-    setSessionPanel(false);
   } else if (APP.activeTabId === id) {
     APP.activeTabId = null;
     activateTab(APP.tabs[Math.min(index, APP.tabs.length - 1)].id);
@@ -1265,7 +1257,6 @@ function renderTabs() {
 }
 
 function followActive() {
-  if (dom.sessionPanel.classList.contains('hidden')) return;
   requestAnimationFrame(()=>{
     const row=APP.playlist.get(APP.activeTabId)?.item;
     if (!row || !dom.sessionList.clientHeight) return;
@@ -1403,14 +1394,6 @@ function renderSession() {
         ?.focus({ preventScroll: true });
     });
   }
-}
-
-function setSessionPanel(open) {
-  const shouldOpen = Boolean(open) && APP.tabs.length > 0;
-  dom.workspace.classList.toggle('has-list',shouldOpen);
-  dom.sessionPanel.classList.toggle('hidden', !shouldOpen);
-  dom.btnSession.setAttribute('aria-expanded', String(shouldOpen));
-  if (shouldOpen) followActive();
 }
 
 /* Player and timeline */
@@ -1797,10 +1780,10 @@ function updateTimeUI(forceTimeline = false) {
 }
 
 function updateAnnotationUI() {
-  const annotation = annotationForTime();
+  const visible = visibleDrawingGroups();
   const total = APP.annotations.filter(annotationHasContent).length;
   dom.annotationCount.textContent = `${total} 格標註`;
-  dom.frameAnnotationHint.classList.toggle('hidden', !annotationHasContent(annotation));
+  dom.frameAnnotationHint.classList.toggle('hidden', visible.length === 0);
 }
 
 function renderTimelineMarkers() {
@@ -1982,24 +1965,38 @@ function setTool(tool) {
 }
 
 function undoAnnotation() {
-  const annotation = annotationForTime();
-  if (!annotation) return;
-  if (Array.isArray(annotation.elements) && annotation.elements.length) annotation.elements.pop();
-  else if (Array.isArray(annotation.strokes) && annotation.strokes.length) annotation.strokes.pop();
-  if (!annotationHasContent(annotation)) {
-    APP.annotations = APP.annotations.filter((candidate) => candidate !== annotation);
+  if (APP.isDrawing) return;
+  if (APP.pendingAnglePoints.length) {
+    APP.pendingAnglePoints.pop();
+    window.requestAnnotationRender?.();
+    return;
   }
-  window.onAnnotationChange?.();
+  // Earlier saves lack drawOrder. For ties use the canvas stacking order.
+  let lastGroup;
+  let lastOrder = -1;
+  for (const group of visibleDrawingGroups()) {
+    const order = group.elements?.at(-1)?.drawOrder ?? 0;
+    if (order >= lastOrder) {
+      lastGroup = group;
+      lastOrder = order;
+    }
+  }
+  if (!lastGroup) return;
+  const marks = lastGroup.elements?.length ? lastGroup.elements : lastGroup.strokes;
+  marks.pop();
+  if (!annotationHasContent(lastGroup)) {
+    APP.annotations = APP.annotations.filter(group => group !== lastGroup);
+  }
+  window.onAnnotationChange();
 }
 
-function clearFrameAnnotations() {
-  const time = APP.frameTime(dom.video.currentTime);
-  const tab = getActiveTab();
-  if (!tab) return;
-  tab.annotations = tab.annotations.filter(
-    (annotation) => Math.abs(Number(annotation.timestamp) - time) > annotationTolerance()
-  );
-  window.onAnnotationChange?.();
+function clearVisibleAnnotations() {
+  if (APP.isDrawing) return;
+  const visible = new Set(visibleDrawingGroups());
+  if (!visible.size && !APP.pendingAnglePoints.length) return;
+  APP.pendingAnglePoints = [];
+  APP.annotations = APP.annotations.filter(group => !visible.has(group));
+  window.onAnnotationChange();
 }
 
 window.onAnnotationChange = function onAnnotationChange() {
@@ -2714,7 +2711,6 @@ async function resetSessionAfterOrganization() {
   APP.isPlaying = false;
   dom.workspace.classList.add('hidden');
   dom.landing.classList.remove('hidden');
-  setSessionPanel(false);
   renderTabs();
   renderSession();
   updateStageInteraction();
@@ -3745,6 +3741,7 @@ function setPresentationMode(enabled) {
     clearTimeout(APP._presentationTimer);
     dom.workspace.classList.remove('cursor-hidden');
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    followActive();
   }
   requestAnimationFrame(() => window.resizeAnnotationCanvas?.());
 }
@@ -4237,8 +4234,6 @@ dom.stageWrapper.addEventListener('drop', (event) => {
   addFiles(event.dataTransfer.files);
 });
 
-dom.btnSession.addEventListener('click', () => setSessionPanel(dom.sessionPanel.classList.contains('hidden')));
-dom.btnCloseSession.addEventListener('click', () => setSessionPanel(false));
 dom.btnExportCsv.addEventListener('click', exportCSV);
 dom.btnOrganize.addEventListener('click', () => openOrganizationDialog(false));
 $('#deliver').addEventListener('click', () => openOrganizationDialog(true));
@@ -4247,11 +4242,6 @@ $('#btnKeep').addEventListener('click', keepAndNext);
 $('#prevClip').addEventListener('click', () => navigateAdjacentVideo(-1));
 $('#nextClip').addEventListener('click', () => navigateAdjacentVideo(1));
 $('#openOptions').addEventListener('click', () => $('#options').showModal());
-$('#toggleTools').addEventListener('click', () => {
-  const hidden = dom.workspace.classList.toggle('no-tools');
-  $('#toggleTools').setAttribute('aria-expanded', String(!hidden));
-  if (hidden) setTool('scrub');
-});
 $('#exitPresentation').addEventListener('click', () => setPresentationMode(false));
 for (const input of $$('[data-pref]')) {
   input.checked = APP.preferences[input.dataset.pref];
@@ -4284,7 +4274,6 @@ dom.btnReviewUnassigned.addEventListener('click', async () => {
   const shouldResetSession = Boolean(APP.lastOrganizationReport?.sessionResetRequired);
   await closeOrganizationDialog();
   if (shouldResetSession || !APP.tabs.some((candidate) => candidate.id === tabId)) return;
-  setSessionPanel(false);
   await activateTab(tabId);
   dom.btnPlay?.focus({ preventScroll: true });
 });
@@ -4307,7 +4296,7 @@ dom.btnToggleLoop.addEventListener('click', toggleLoop);
 dom.btnClearLoop.addEventListener('click', clearLoop);
 dom.btnAddWave.addEventListener('click', toggleWaveMarker);
 dom.btnUndo.addEventListener('click', undoAnnotation);
-dom.btnClearFrame.addEventListener('click', clearFrameAnnotations);
+dom.btnClearFrame.addEventListener('click', clearVisibleAnnotations);
 $('#editRoster').addEventListener('click', editRoster);
 $('#undoDecision').addEventListener('click', undoDecision);
 dom.btnReject.addEventListener('click', toggleRejected);
@@ -4740,7 +4729,7 @@ document.addEventListener('keydown', (event) => {
     if (dom.workspace.classList.contains('presentation-mode')) setPresentationMode(false);
     else if (!$('#wavesDrawer').classList.contains('hidden')) showWaves(false);
     else if (APP.currentTool !== 'scrub') setTool('scrub');
-    else if (!cancelWaveDraft()) setSessionPanel(false);
+    else cancelWaveDraft();
     return;
   }
 

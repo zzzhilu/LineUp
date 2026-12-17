@@ -1,4 +1,4 @@
-/* LineUp annotation overlay — native Canvas 2D, event-driven. lineup-build:2026.12.17.7 */
+/* LineUp annotation overlay — native Canvas 2D, event-driven. lineup-build:2026.12.17.8 */
 'use strict';
 
 const ANNOTATION_DISPLAY_DURATION_SECONDS = 2.5;
@@ -137,6 +137,13 @@ globalThis.LineUpAnnotationWindow = Object.freeze({
 
   function commitElement(element) {
     const annotation = annotationForCommit();
+    // Revisiting an earlier frame can append the newest mark to an older group.
+    let order = 0;
+    for (const group of APP.annotations) {
+      const previous = group.elements?.at(-1)?.drawOrder;
+      if (Number.isSafeInteger(previous)) order = Math.max(order, previous);
+    }
+    element.drawOrder = order + 1;
     annotation.elements.push(element);
     APP.currentStroke = [];
     dragStart = null;

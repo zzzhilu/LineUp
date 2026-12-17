@@ -1,5 +1,6 @@
 // Run from the project root with npm test. Synthetic files only.
 import test from 'node:test';
+import '../sketch.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -31,7 +32,7 @@ function setup(){
   }
   const doc=new Element(),get=s=>doc.querySelector(s);
   get('#workspace').classList.contains=()=>false;
-  const ctx=vm.createContext({document:doc,Element,File,Blob,URL,crypto,performance,navigator:{},
+  const ctx=vm.createContext({LineUpAnnotationWindow:globalThis.LineUpAnnotationWindow,document:doc,Element,File,Blob,URL,crypto,performance,navigator:{},
     localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
     clearTimeout:id=>delays.delete(id),setTimeout:(fn,delay)=>{delays.set(++seq,delay);return seq;},
     clearInterval(){},cancelAnimationFrame(){},requestAnimationFrame(){},addEventListener(){}});
@@ -211,4 +212,22 @@ test('reopening a rejected clip from a different roster keeps it rejected and un
   a.tabs.push(other);
   a.delivery=true;
   assert.equal(c.buildOrganizationPlan().items.length,0);
+});
+
+test('undo follows drawing order across visible frames and clear preserves offscreen marks',async()=>{
+  const {ctx,a,load}=setup();
+  await load();
+  a.annotations=[
+    {timestamp:1,elements:[{drawOrder:1},{drawOrder:3}]},
+    {timestamp:2,elements:[{drawOrder:2}]},
+    {timestamp:2.5,strokes:[{}]},
+    {timestamp:3.51,elements:[{}]}
+  ];
+  a.video.currentTime=2.25;
+  ctx.undoAnnotation();
+  assert.equal(a.annotations[0].elements.length,1);
+  ctx.undoAnnotation();
+  assert.equal(a.annotations[1].timestamp,2.5);
+  ctx.clearVisibleAnnotations();
+  assert.deepEqual([...a.annotations.map(group=>group.timestamp)],[3.51]);
 });

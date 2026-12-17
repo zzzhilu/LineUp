@@ -45,7 +45,9 @@ try {
   const waitVideo=()=>page.waitForFunction(()=>document.querySelector('#video').readyState>=2);
   await waitVideo();
   assert.equal(await page.locator('.session-item').count(),60);
-  if (!await page.locator('#sessionPanel').isVisible()) await page.click('#btnSession');
+  await page.keyboard.press('Escape');
+  assert.ok(await page.locator('#sessionPanel').isVisible());
+  assert.ok(await page.locator('#toolRail').isVisible());
   async function layout() {
     await page.waitForFunction(()=>{
       const v=document.querySelector('#video').getBoundingClientRect();
@@ -143,6 +145,26 @@ try {
   await page.waitForFunction(()=>document.querySelector('#fpsIndicator option:checked').textContent.includes('原生 · 60'));
   await page.keyboard.press('ArrowRight');
   await verifyFrame(1);
+  await page.click('[data-tool="line"]');
+  const canvas = await page.locator('#annotationCanvas').boundingBox();
+  const drawLine = async offset => {
+    await page.mouse.move(canvas.x+60, canvas.y+offset);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x+200, canvas.y+offset+50);
+    await page.mouse.up();
+  };
+  await drawLine(60);
+  await page.keyboard.press('Shift+ArrowRight');
+  await verifyFrame(11);
+  await drawLine(120);
+  await page.keyboard.press('ArrowLeft');
+  await verifyFrame(10);
+  assert.equal(await page.innerText('#annotationCount'),'2 格標註');
+  await page.click('#btnUndo');
+  assert.equal(await page.innerText('#annotationCount'),'1 格標註');
+  await page.click('#btnClearFrame');
+  assert.equal(await page.innerText('#annotationCount'),'0 格標註');
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Enter');
   await waitVideo();
   assert.equal(await page.innerText('#position'),'2 / 2');
