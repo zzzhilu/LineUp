@@ -107,7 +107,27 @@ test('manual override and exact frame starts keep seeking in the same display in
 });
 test('G skips rejected clips and advances to next pending decision',async t=>{
   const {ctx:c,a,load,key}=setup();await load(3);key('KeyS');key('KeyX');await c.activateTab(2);key('KeyG');
-  assert.equal(a.activeTabId,3);assert.equal(a.tabs[0].starred,true);assert.equal(a.tabs[0].rejected,true);
+  assert.equal(a.activeTabId,3);assert.equal(a.tabs[0].starred,false);assert.equal(a.tabs[0].rejected,true);
+});
+test('exclusive flags survive undo and old double flags cannot leak into delivery',async()=>{
+  const {ctx:c,a,load,key}=setup();await load(2);
+  a.preferences.advanceReject=false;
+  const t=c.getActiveTab();
+  const flags=()=>[t.starred,t.rejected];
+  key('KeyX');key('KeyS');assert.deepEqual(flags(),[true,false]);
+  c.undoDecision();assert.deepEqual(flags(),[false,true]);
+  c.undoDecision();assert.deepEqual(flags(),[false,false]);
+  c.hydrateTab(t,{starred:true,rejected:true});
+  assert.deepEqual(flags(),[false,true]);
+  c.applyImportedState(t,{starred:true,rejected:true});
+  assert.deepEqual(flags(),[false,true]);
+});
+test('number default roster without rewriting custom names',()=>{
+  const {ctx:c}=setup();
+  const old=Array.from('ABCDEFGH',x=>'學員'+x);
+  assert.deepEqual([...c.restoredRoster(old)],Array.from('12345678',x=>'學員'+x));
+  old[1]='小安';
+  assert.deepEqual([...c.restoredRoster(old)],old);
 });
 test('timeupdate does not postpone a student edit',async t=>{
   let {a,load,key,delays}=setup();await load();key('Digit1');

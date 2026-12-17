@@ -6,12 +6,12 @@
   <meta name="theme-color" content="#141414">
   <meta name="description" content="LineUp 是給衝浪教練使用的本機優先影片分析、逐格標註與團練分類工具。">
   <!-- 每次上線部署時遞增此版本，已開啟的 LineUp 才能主動提示更新。 -->
-  <meta name="lineup-version" content="2026.12.17.9">
+  <meta name="lineup-version" content="2026.12.17.10">
   <title>LineUp｜衝浪教學影像分析</title>
-  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.12.17.9">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.12.17.9">
-  <link rel="manifest" href="manifest.webmanifest?v=2026.12.17.9">
-  <link rel="stylesheet" href="style.css?v=2026.12.17.9">
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.12.17.10">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.12.17.10">
+  <link rel="manifest" href="manifest.webmanifest?v=2026.12.17.10">
+  <link rel="stylesheet" href="style.css?v=2026.12.17.10">
 </head>
 <body>
   <section id="landing" class="landing">
@@ -510,7 +510,8 @@
 
     <footer class="control-deck">
       <div class="review-strip">
-        <button id="editRoster" data-tooltip="編輯本場次的 8 位學員">學員</button>
+        <button id="editRoster" aria-haspopup="dialog" aria-controls="rosterDialog" data-tooltip="修改本場次的 8 位學員姓名">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l5-1 13-13-4-4L4 16zM14 6l4 4"/></svg>編輯學員</button>
         <div id="rosterList" role="group" aria-label="學員標記"></div>
         <div class="decisions">
           <button id="undoDecision" data-tooltip="復原上一次分類（逐格模式 Ctrl / ⌘ Z）" aria-label="復原分類"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2"/></svg></button>
@@ -835,7 +836,7 @@
                   </svg>
                   <span>
                     <strong>改名副本</strong>
-                    <small>新資料夾／學員A_原檔名.mp4</small>
+                    <small>新資料夾／學員1_原檔名.mp4</small>
                   </span>
                 </span>
               </label>
@@ -911,7 +912,7 @@
 
           <div id="organizePreview" class="organize-preview" aria-live="polite">
             <span>結果預覽</span>
-            <code>學員A／原檔名.mp4</code>
+            <code>學員1／原檔名.mp4</code>
           </div>
 
           <p id="organizeReady" class="organize-ready" role="status" aria-live="polite">
@@ -956,6 +957,18 @@
     </dialog>
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    <dialog id="rosterDialog" aria-labelledby="rosterTitle">
+      <form id="rosterForm" autocomplete="off">
+        <h2 id="rosterTitle">編輯學員</h2>
+        <p>數字對應指派快捷鍵。改名後，本場已指派的影片會同步更新。</p>
+        <div id="rosterFields"></div>
+        <footer>
+          <button type="button" id="cancelRoster">取消</button>
+          <button type="submit">儲存姓名</button>
+        </footer>
+      </form>
+    </dialog>
+
     <dialog id="options" aria-label="檢討偏好">
       <form method="dialog"><header>檢討偏好<button aria-label="關閉偏好">×</button></header>
         <label><input type="checkbox" data-pref="preload">預載下一支影片</label>
@@ -971,8 +984,8 @@
     <div id="tip" role="tooltip" class="hidden"></div>
   </main>
 
-  <script src="media-index.js?v=2026.12.17.9"></script>
-  <script src="app.js?v=2026.12.17.9"></script>
-  <script src="sketch.js?v=2026.12.17.9"></script>
+  <script src="media-index.js?v=2026.12.17.10"></script>
+  <script src="app.js?v=2026.12.17.10"></script>
+  <script src="sketch.js?v=2026.12.17.10"></script>
 </body>
 </html>

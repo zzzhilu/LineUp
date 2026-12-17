@@ -45,6 +45,20 @@ try {
   const waitVideo=()=>page.waitForFunction(()=>document.querySelector('#video').readyState>=2);
   await waitVideo();
   assert.equal(await page.locator('.session-item').count(),60);
+  await page.click('#editRoster');
+  const fields=page.locator('#rosterFields input');
+  assert.equal(await fields.count(),8);
+  for(let i=0;i<8;i++) assert.equal(await fields.nth(i).inputValue(),'學員'+(i+1));
+  await fields.first().fill('學員2');
+  await page.click('#rosterForm button[type=submit]');
+  assert.ok(await page.locator('#rosterDialog').isVisible());
+  await fields.first().fill('小安');
+  await page.click('#rosterForm button[type=submit]');
+  assert.equal(await page.locator('.roster-name').first().innerText(),'小安');
+  await page.click('#editRoster');
+  await fields.first().fill('未儲存');
+  await page.click('#cancelRoster');
+  assert.equal(await page.locator('.roster-name').first().innerText(),'小安');
   await page.keyboard.press('Escape');
   assert.ok(await page.locator('#sessionPanel').isVisible());
   assert.ok(await page.locator('#toolRail').isVisible());
@@ -131,6 +145,7 @@ try {
   await waitVideo();
   assert.equal(await page.innerText('#position'),'2 / 60');
   await verifyFrame(10);
+  assert.equal(await page.locator('.roster-name').first().innerText(),'小安');
   page.once('dialog', dialog => dialog.dismiss());
   await page.click('#returnHome');
   assert.ok(await page.locator('#workspace').isVisible());
