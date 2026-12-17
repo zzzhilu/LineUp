@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.2 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.3 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -4512,6 +4512,21 @@ document.addEventListener('pointerdown', (event) => {
 window.addEventListener('resize', positionVolumePopover);
 dom.btnSnapshot.addEventListener('click', exportSnapshot);
 dom.btnExport.addEventListener('click', exportJSON);
+$('#exportFinder').addEventListener('click', () => {
+  const status = $('#finderStatus');
+  try {
+    const manifest = globalThis.lineUpFinderManifest({
+      product:'LineUp',version:3,roster:APP.roster,tabs:APP.tabs.map(serializableTab)
+    });
+    downloadBlob(new Blob([JSON.stringify(manifest)],{type:'application/octet-stream'}),
+      'LineUp_'+organizationRunKey()+'.lineup');
+    status.textContent = '已送出 '+manifest.clips.length+' 支影片的標籤資料，請用 Mac 版 Helper 開啟。含全班分類，請勿轉傳。';
+  } catch (error) {
+    status.textContent = /folder|path/.test(error.message)
+      ? '請用「開啟資料夾」載入同一堂課的完整資料夾，確認路徑沒有重複。'
+      : '匯出失敗。請先核對學員名單、待指派資料與原片資訊。';
+  }
+});
 dom.btnImport.addEventListener('click', () => dom.importInput.click());
 dom.importInput.addEventListener('change', (event) => {
   importJSON(event.target.files[0]);

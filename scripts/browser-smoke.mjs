@@ -1,5 +1,5 @@
 // Run against a local, disposable build only. Never opens a production site.
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, copyFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { chromium } from '../.qa/node_modules/playwright-core/index.mjs';
@@ -199,6 +199,25 @@ try {
   await page.locator('#landing').waitFor({state:'visible'});
   await page.reload();
   await page.locator('#landing').waitFor({state:'visible'});
+  // Verify the exported file from a real folder, including a nested source.
+  mkdirSync('.qa/lesson/DCIM',{recursive:true});
+  copyFileSync('.qa/ramp.mp4','.qa/lesson/DCIM/wave.mp4');
+  await page.locator('#folderInput').setInputFiles('.qa/lesson');
+  await waitVideo();
+  await page.click('.roster-button[data-student-index="3"]');
+  await page.click('#openOptions');
+  const exportEvent=page.waitForEvent('download');
+  await page.click('#exportFinder');
+  const manifestFile=await exportEvent;
+  assert.match(manifestFile.suggestedFilename(),/\.lineup$/);
+  const manifest=JSON.parse(readFileSync(await manifestFile.path(),'utf8'));
+  assert.equal(manifest.sourceFolder,'lesson');
+  assert.equal(manifest.clips[0].path,'DCIM/wave.mp4');
+  assert.deepEqual(manifest.clips[0].slots,[2]);
+  assert.ok(manifest.clips[0].tags.includes('LineUp・學員・學員3'));
+  assert.equal(manifest.clips[0].bytes,mp4.length);
+  assert.ok(!('annotations' in manifest.clips[0]));
+  await page.click('#options .apply');
   // Also exercise opening an extracted review build from disk.
   await page.goto(new URL('../dist/index.html',import.meta.url).href);
   await page.locator('#videoInput').setInputFiles(files.slice(0,2));
