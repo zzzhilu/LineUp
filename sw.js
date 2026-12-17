@@ -1,5 +1,5 @@
 /* LineUp application shell — local-first, atomic version updates. */
-const BUILD_VERSION = '2026.12.17.5';
+const BUILD_VERSION = '2026.12.17.6';
 const SCOPE_URL = new URL(self.registration.scope);
 // Cache Storage is shared by every service-worker scope on the origin. Keep the
 // complete path encoded, and length-prefix it so one scope can never be the
@@ -128,7 +128,10 @@ function hasExpectedContentType(url, response) {
   if (pathname.endsWith('.js')) return contentType.includes('javascript');
   if (pathname.endsWith('.webmanifest')) {
     return contentType.includes('application/manifest+json')
-      || contentType.includes('application/json');
+      || contentType.includes('application/json')
+      // Some static hosts use a generic type. The manifest is still parsed
+      // and checked for the expected version and icons below.
+      || contentType.split(';', 1)[0].trim() === 'application/octet-stream';
   }
   if (pathname.endsWith('.png')) return contentType.includes('image/png');
   return true;

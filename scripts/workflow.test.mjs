@@ -160,6 +160,11 @@ test('validate offline shell against local files and expected MIME types',async 
     const file=new URL(path).pathname.slice(1)||'index.html';
     await context.validateShellResponse(path,new Response(readFileSync(file),{headers:{'Content-Type':types[file.split('.').at(-1)]}}));
   }
+  const manifestURL = list.find(url => new URL(url).pathname.endsWith('/manifest.webmanifest'));
+  const binaryManifest = body => new Response(body, {headers: {'Content-Type': 'application/octet-stream'}});
+  await context.validateShellResponse(manifestURL,binaryManifest(readFileSync('manifest.webmanifest')));
+  await assert.rejects(context.validateShellResponse(manifestURL,binaryManifest('not JSON')), /Invalid manifest JSON/);
+  await assert.rejects(context.validateShellResponse(manifestURL,binaryManifest('{}')), /Manifest build mismatch/);
   t.diagnostic('Checked '+list.length+' offline resources');
 });
 test('delivery filters 60 clips down to 14 assigned copies and never enables move',async()=>{
