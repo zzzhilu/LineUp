@@ -11,17 +11,26 @@ jobs:
     timeout-minutes: 6
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
       - run: npm test && npm run build
       - name: Desktop layout and media playback
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qy --no-install-recommends ffmpeg fonts-noto-cjk
           npm install --prefix .qa --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
           python3 -m http.server 8080 --bind 127.0.0.1 --directory dist &
           server=$!
           trap 'kill "$server"' EXIT
           node scripts/browser-smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-review
+          path: .qa/screens/*.png
+          retention-days: 5
+          if-no-files-found: ignore
