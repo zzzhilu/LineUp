@@ -1,0 +1,28 @@
+name: WebKit delivery
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  downloads:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: |
+          npm run build
+          mkdir -p .qa/screens
+          npm install --prefix .qa --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          node .qa/node_modules/playwright-core/cli.js install webkit
+          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
+          ffmpeg -y -loglevel error -f lavfi -i color=size=160x90:duration=2 -c:v libx264 .qa/ramp.mp4
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory dist &
+          server=$!
+          trap 'kill "$server"' EXIT
+          node scripts/download-smoke.mjs --webkit

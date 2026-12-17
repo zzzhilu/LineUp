@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.1 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.2 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -555,7 +555,7 @@ function showToast(message, duration = 2800) {
   APP._toastTimer = setTimeout(() => dom.toast.classList.add('hidden'), duration);
 }
 
-function downloadBlob(blob, filename) {
+function downloadBlob(blob, filename, lifetime = 1000) {
   const anchor = document.createElement('a');
   const url = URL.createObjectURL(blob);
   anchor.href = url;
@@ -563,7 +563,7 @@ function downloadBlob(blob, filename) {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), lifetime);
 }
 
 function annotationHasContent(annotation) {
@@ -842,6 +842,7 @@ async function openDirectorySession() {
     if (error?.name === 'AbortError') return;
     if (['SecurityError', 'NotSupportedError'].includes(error?.name)) {
       APP._writableDirectoryUnavailable = true;
+      showBrowserAdvice();
       showToast('此環境只能唯讀開啟；請再按一次「開啟資料夾」。', 4500);
     } else {
       showToast(`資料夾讀取失敗：${error.message}；原始檔未變更。`, 4500);
@@ -2549,6 +2550,112 @@ function renderDeliveryPlan(plan) {
     : '只複製已指派的原片，不含標註、全班名單或淘汰片。';
 }
 
+function downloadMode() {
+  if (supportsWritableDirectories()) return 'direct';
+  if (isIOSLike() || /Android/i.test(navigator.userAgent) ||
+      typeof HTMLAnchorElement === 'undefined' || !('download' in HTMLAnchorElement.prototype) ||
+      typeof URL.createObjectURL !== 'function') return 'csv';
+  return 'local';
+}
+
+function showBrowserAdvice() {
+  const mode = downloadMode();
+  const safari = /Safari\//.test(navigator.userAgent) && !/Chrome|Chromium|Edg|CriOS|FxiOS|Android/.test(navigator.userAgent);
+  const advice = $('#browserAdvice');
+  const text = $('#safariLimit');
+  const help = $('#downloadGuide');
+  $('#browserNote').classList.toggle('limited', mode !== 'direct');
+  help.classList.toggle('hidden', mode !== 'local');
+  if (mode === 'direct') {
+    advice.textContent = '已支援資料夾交付';
+    text.textContent = '可指定輸出位置，依學員建立資料夾並複製影片。建議使用電腦版 Chrome 或 Edge。';
+    return;
+  }
+  advice.textContent = (safari ? 'Safari' : '此瀏覽器') + ' 無法自動建立學員資料夾';
+  text.textContent = mode === 'local'
+    ? '交付時，每份影片都會存到瀏覽器的下載位置。請先設定專用資料夾，或改用電腦版 Chrome 或 Edge。'
+    : '可檢討與分類，交付僅能匯出 CSV 清單。要整理影片請用電腦版 Chrome 或 Edge。';
+  const guide = safari
+    ? 'Safari → 設定 → 一般 → 檔案下載位置 → 其他，選擇這堂課的專用資料夾。若有提示，請允許此網站下載。'
+    : '請在瀏覽器的下載設定選擇這堂課的專用資料夾，並允許此網站下載多個檔案。';
+  for (const id of ['#landingGuide', '#deliveryGuide']) {
+    $(id).textContent = guide + ' 這會影響其他網站，課後記得改回。';
+  }
+}
+
+// Flat downloads use the original File, never the preview proxy or a re-encode.
+function deliveryDownloads(plan) {
+  const used = new Set();
+  const files = [];
+  for (const {tab, targets} of plan.items) {
+    for (const {folderName} of targets) {
+      const {base,extension} = splitOutputFileName(prefixedOutputFileName(folderName, tab.fileName));
+      let name = base + extension;
+      for (let n=2; used.has(name.toLowerCase()); n++) name = base + ' (' + n + ')' + extension;
+      used.add(name.toLowerCase());
+      files.push({name, file:tab.file});
+    }
+  }
+  return files;
+}
+
+function exportDeliveryList(plan) {
+  const rows = [['學員','影片'], ...plan.items.flatMap(item =>
+    item.targets.map(t=>[t.folderName,item.tab.fileName]))];
+  downloadBlob(new Blob(['\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')],
+    {type:'text/csv;charset=utf-8'}),'LineUp_交片清單.csv');
+}
+
+async function deliverLocalFiles(plan) {
+  if (!$('#confirmDownloads').checked || !plan.delivery || !plan.totalCopies) return;
+  const files = deliveryDownloads(plan);
+  const retries = $('#downloadRetries');
+  const stop = $('#stopDownloads');
+  const panel = dom.organizeProgressPanel;
+  APP._organizeRunning = true;
+  setOrganizationControlsDisabled(true);
+  dom.btnCloseOrganize.disabled = dom.btnStartOrganize.disabled = true;
+  dom.btnCancelOrganize.classList.add('hidden');
+  dom.organizeReady.classList.add('hidden');
+  panel.classList.remove('hidden');
+  stop.classList.remove('hidden');
+  let stopped = false, sent = 0;
+  stop.onclick = () => { stopped = true; };
+  const request = ({file,name}) => downloadBlob(file,name,60000);
+  try {
+    const rows = files.map(entry => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = '補下載 · ' + entry.name;
+      button.onclick = () => {
+        try { request(entry); button.textContent = '已再送出 · ' + entry.name; }
+        catch { button.textContent = '送出失敗 · ' + entry.name; }
+      };
+      return button;
+    });
+    retries.replaceChildren(...rows);
+    // Keep the first request inside the original user gesture.
+    for (const entry of files) {
+      if (stopped) break;
+      try { request(entry); sent++; }
+      catch { rows[sent].textContent = '送出失敗 · ' + entry.name; break; }
+      setOrganizationProgress(sent,files.length,'已送出 '+sent+' / '+files.length+' 份下載要求',entry.name);
+      if (sent < files.length) await new Promise(resolve=>setTimeout(resolve,400));
+    }
+  } finally {
+    APP._organizeRunning = false;
+    stop.onclick = null;
+    stop.classList.add('hidden');
+    $('#downloadReview').classList.remove('hidden');
+    setOrganizationProgress(sent,files.length,(sent===files.length?'已送出': '已停止，已送出')+' '+sent+' / '+files.length+' 份下載要求',
+      '請在瀏覽器下載紀錄核對檔案。若有攔截，請允許下載後補存缺少的影片。已送出的下載不會自動取消。');
+    dom.btnCloseOrganize.disabled = dom.btnStartOrganize.disabled = false;
+    dom.btnStartOrganize.dataset.state = 'done';
+    dom.btnStartOrganize.textContent = '返回檢討';
+    panel.scrollIntoView({block:'nearest'});
+  }
+}
+
 function updateOrganizationDialog() {
   if (!dom.organizeDialog) return;
   const stats = organizationStats();
@@ -2558,7 +2665,8 @@ function updateOrganizationDialog() {
   }
   const action = mode === 'rename' ? 'copy' : selectedOrganizationAction();
   const directSupported = supportsWritableDirectories();
-  const iosFallback = !directSupported && isIOSLike();
+  const localDelivery = APP.delivery && downloadMode() === 'local';
+  $('#downloadConsent').classList.toggle('hidden', !localDelivery);
 
   dom.organizeClassifiedCount.textContent = String(stats.classified);
   dom.organizeRejectedCount.textContent = String(stats.rejected);
@@ -2594,7 +2702,9 @@ function updateOrganizationDialog() {
   dom.organizeAccess.classList.toggle('ready', readyForDirect && !writesBackToSource);
   dom.organizeAccess.classList.toggle('warning', !readyForDirect || writesBackToSource);
   if (!directSupported) {
-    dom.organizeAccessText.textContent = iosFallback
+    dom.organizeAccessText.textContent = localDelivery
+      ? `將逐支下載 ${currentPlan.totalCopies} 份原片至瀏覽器的下載位置，無法自動分資料夾。多人同片會各存一份。瀏覽器可能詢問或攔截連續下載。`
+      : isIOSLike()
       ? 'iPhone／iPad 無法選擇影片輸出資料夾；可先匯出不含影片的分類清單，或改用電腦版 Chrome／Edge。'
       : '目前環境無法選擇輸出資料夾；請用 Chrome／Edge 開啟 HTTPS 上線版或 localhost。分類清單不包含影片。';
   } else if (!hasOutput) {
@@ -2652,7 +2762,14 @@ function updateOrganizationDialog() {
     APP._organizationPreparing ||
     APP._organizeRunning ||
     (directSupported && !readyForDirect);
-  if (!directSupported) {
+  if (localDelivery) {
+    dom.btnStartOrganize.disabled ||= !$('#confirmDownloads').checked;
+    dom.btnStartOrganize.textContent = '一次下載 ' + currentPlan.totalCopies + ' 份影片';
+    $('#listOnly').disabled = !currentPlan.totalCopies;
+    dom.organizePreviewCode.textContent = deliveryDownloads(currentPlan)[0]?.name || '尚無符合條件的影片';
+    dom.organizeReadyText.textContent = '本機原片直接另存，不上傳、不壓縮。請核對下載紀錄。';
+  } else if (!directSupported) {
+    dom.organizePreviewCode.textContent = APP.delivery ? 'LineUp_交片清單.csv' : 'LineUp_場次分類.csv';
     dom.btnStartOrganize.textContent = APP.delivery ? '匯出交片清單（不含影片）' : '匯出分類清單（不含影片）';
   } else if (!hasOutput) {
     dom.btnStartOrganize.textContent = '請先選擇輸出位置';
@@ -2693,6 +2810,10 @@ async function refreshOrganizationOutputRelationship() {
 function openOrganizationDialog(delivery = false) {
   if (!APP.tabs.length || !dom.organizeDialog) return;
   APP.delivery = delivery === true;
+  $('#confirmDownloads').checked = false;
+  $('#downloadRetries').replaceChildren();
+  $('#downloadReview').open = false;
+  $('#downloadReview').classList.add('hidden');
   dom.video.pause();
   $('#organizeDialogTitle').textContent = APP.delivery ? '交付學員' : '整理母檔';
   $('#organizeKind').textContent = APP.delivery ? 'DELIVERY' : 'ARCHIVE';
@@ -2768,6 +2889,7 @@ async function closeOrganizationDialog() {
   ) return;
   const shouldResetSession = Boolean(APP.lastOrganizationReport?.sessionResetRequired);
   dom.organizeDialog.close();
+  $('#downloadRetries').replaceChildren();
   document.body?.appendChild(dom.toast);
   APP.delivery = false;
   APP._organizeOutputToken = '';
@@ -2887,6 +3009,7 @@ async function chooseOrganizationOutputDirectory() {
   } catch (error) {
     if (['SecurityError', 'NotSupportedError'].includes(error?.name)) {
       APP._writableDirectoryUnavailable = true;
+      showBrowserAdvice();
     }
     if (error?.name !== 'AbortError') {
       showToast(`無法選擇輸出位置：${error.message}`, 4500);
@@ -2923,6 +3046,7 @@ async function grantOrganizationSourceAccess() {
   } catch (error) {
     if (['SecurityError', 'NotSupportedError'].includes(error?.name)) {
       APP._writableDirectoryUnavailable = true;
+      showBrowserAdvice();
     }
     if (error?.name !== 'AbortError') {
       showToast(`無法核對原資料夾：${error.message}`, 4500);
@@ -3258,7 +3382,7 @@ function setOrganizationProgress(current, total, title, detail = '') {
 
 function setOrganizationControlsDisabled(disabled) {
   [
-    $('#recipient'),
+    $('#recipient'), $('#confirmDownloads'), $('#listOnly'),
     dom.organizeModeFolder,
     dom.organizeModeRename,
     dom.organizeActionCopy,
@@ -3550,6 +3674,11 @@ async function startOrganization() {
     return;
   }
 
+  if (APP.delivery && downloadMode() === 'local') {
+    await deliverLocalFiles(buildOrganizationPlan());
+    return;
+  }
+
   APP._organizationPreparing = true;
   setOrganizationControlsDisabled(true);
   dom.btnStartOrganize.disabled = true;
@@ -3568,10 +3697,8 @@ async function startOrganization() {
       return;
     }
     if (!supportsWritableDirectories()) {
-      if (plan.delivery) {
-        const rows = [['學員','影片'], ...plan.items.flatMap(item=>item.targets.map(t=>[t.folderName,item.tab.fileName]))];
-        downloadBlob(new Blob(['\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'LineUp_交片清單.csv');
-      } else exportCSV();
+      if (plan.delivery) exportDeliveryList(plan);
+      else exportCSV();
       finishOrganizationFallback(
         '分類清單已匯出',
         '此預覽環境無法直接寫入資料夾；請用電腦版 Chrome／Edge 開啟上線版或 localhost 後整理。'
@@ -4280,7 +4407,12 @@ dom.stageWrapper.addEventListener('drop', (event) => {
 dom.btnExportCsv.addEventListener('click', exportCSV);
 dom.btnOrganize.addEventListener('click', () => openOrganizationDialog(false));
 $('#deliver').addEventListener('click', () => openOrganizationDialog(true));
-$('#recipient').addEventListener('change', updateOrganizationDialog);
+$('#recipient').addEventListener('change', () => {
+  $('#confirmDownloads').checked = false;
+  updateOrganizationDialog();
+});
+$('#confirmDownloads').addEventListener('change',updateOrganizationDialog);
+$('#listOnly').addEventListener('click',()=>exportDeliveryList(buildOrganizationPlan()));
 $('#btnKeep').addEventListener('click', keepAndNext);
 $('#prevClip').addEventListener('click', () => navigateAdjacentVideo(-1));
 $('#nextClip').addEventListener('click', () => navigateAdjacentVideo(1));
@@ -5147,5 +5279,6 @@ $('#returnHome').addEventListener('click', async () => {
 
 $('#chooseResumeFolder').onclick = () => $('#resumeFolder').click();
 $('#chooseResumeFiles').onclick = () => $('#resumeFiles').click();
+showBrowserAdvice();
 setupPWA();
 void resumeReview();
