@@ -2016,7 +2016,9 @@ window.onAnnotationChange = function onAnnotationChange() {
 };
 
 /* Triage */
-function editRoster() {
+function editRoster(event) {
+  // Avoid returning pointer focus to the opener, which consumes Space and Enter.
+  if (event.detail) event.currentTarget.blur();
   const grid = $('#rosterFields');
   grid.replaceChildren();
   APP.roster.forEach((name, i) => {
