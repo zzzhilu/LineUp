@@ -1,0 +1,27 @@
+name: Review checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['codex/lineup-review-20261217']
+permissions:
+  contents: read
+jobs:
+  review:
+    timeout-minutes: 6
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm test && npm run build
+      - name: Desktop layout and media playback
+        run: |
+          npm install --prefix .qa --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory dist &
+          server=$!
+          trap 'kill "$server"' EXIT
+          node scripts/browser-smoke.mjs
