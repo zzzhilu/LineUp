@@ -45,6 +45,25 @@ try {
   const waitVideo=()=>page.waitForFunction(()=>document.querySelector('#video').readyState>=2);
   await waitVideo();
   assert.equal(await page.locator('.session-item').count(),60);
+  await page.click('#editRoster');
+  const fields=page.locator('#rosterFields input');
+  assert.equal(await fields.count(),8);
+  for(const root of ['#rosterList','#rosterFields']) {
+    const colors=await page.locator(root+' .roster-key').evaluateAll(keys=>keys.map(k=>getComputedStyle(k).backgroundColor));
+    assert.equal(new Set(colors).size,8);
+    assert.deepEqual(colors.slice(0,4),['rgb(255, 0, 0)','rgb(255, 255, 0)','rgb(0, 0, 255)','rgb(255, 255, 255)']);
+  }
+  for(let i=0;i<8;i++) assert.equal(await fields.nth(i).inputValue(),'學員'+(i+1));
+  await fields.first().fill('學員2');
+  await page.click('#rosterForm button[type=submit]');
+  assert.ok(await page.locator('#rosterDialog').isVisible());
+  await fields.first().fill('小安');
+  await page.click('#rosterForm button[type=submit]');
+  assert.equal(await page.locator('.roster-name').first().innerText(),'小安');
+  await page.click('#editRoster');
+  await fields.first().fill('未儲存');
+  await page.click('#cancelRoster');
+  assert.equal(await page.locator('.roster-name').first().innerText(),'小安');
   await page.keyboard.press('Escape');
   assert.ok(await page.locator('#sessionPanel').isVisible());
   assert.ok(await page.locator('#toolRail').isVisible());
@@ -78,6 +97,7 @@ try {
   }
   await page.waitForFunction(()=>document.querySelector('#fpsIndicator option:checked').textContent.includes('原生 · 60'));
   await page.waitForSelector('#toast.hidden',{state:'attached'});
+  await page.mouse.move(1,1); // Leave the stage after closing the centered roster dialog.
   await page.hover('#stage');
   await page.waitForSelector('#tip:not(.hidden)');
   assert.match(await page.innerText('#tip'),/逐格/);
@@ -131,6 +151,7 @@ try {
   await waitVideo();
   assert.equal(await page.innerText('#position'),'2 / 60');
   await verifyFrame(10);
+  assert.equal(await page.locator('.roster-name').first().innerText(),'小安');
   page.once('dialog', dialog => dialog.dismiss());
   await page.click('#returnHome');
   assert.ok(await page.locator('#workspace').isVisible());
@@ -140,6 +161,17 @@ try {
   assert.match(await page.innerText('#deliverySize'),/2 份/);
   await page.screenshot({path:'.qa/screens/delivery.png'});
   await page.click('#btnCancelOrganize');
+  await page.locator('.session-item-name').first().click();
+  await waitVideo();
+  assert.equal(await page.innerText('#position'),'1 / 60');
+  await page.locator('.session-open').first().focus();
+  await page.keyboard.press('Space');
+  await page.waitForFunction(()=>!document.querySelector('#video').paused);
+  await page.locator('#btnReject').focus();
+  await page.keyboard.press('Space');
+  await page.waitForFunction(()=>document.querySelector('#video').paused);
+  assert.equal(await page.innerText('#position'),'1 / 60');
+  assert.equal(await page.getAttribute('#btnReject','aria-pressed'),'false');
   await page.click('#openOptions');
   await page.uncheck('[data-pref="hints"]');
   await page.click('#options .apply');

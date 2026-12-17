@@ -1,18 +1,21 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.9 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.10 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
 const COMMON_FPS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 119.88, 120, 240];
 const ROSTER_COLORS = [
-  { color: '#E69F00', soft: 'rgba(230, 159, 0, .17)' },
-  { color: '#56B4E9', soft: 'rgba(86, 180, 233, .17)' },
-  { color: '#009E73', soft: 'rgba(0, 158, 115, .17)' },
-  { color: '#F0E442', soft: 'rgba(240, 228, 66, .17)' },
-  { color: '#0072B2', soft: 'rgba(0, 114, 178, .2)' },
-  { color: '#D55E00', soft: 'rgba(213, 94, 0, .2)' },
-  { color: '#CC79A7', soft: 'rgba(204, 121, 167, .18)' },
-  { color: '#A7A7A7', soft: 'rgba(167, 167, 167, .17)' },
-];
+  '#FF0000', '#FFFF00', '#0000FF', '#FFFFFF',
+  '#42DF57', '#FF8A24', '#BE79FF', '#19E0CA',
+].map(color => ({ color, soft: color + '29' }));
+
+function rosterKey(index) {
+  const key = document.createElement('span');
+  key.className = 'roster-key';
+  key.style.backgroundColor = ROSTER_COLORS[index].color;
+  key.style.color = index === 2 ? '#fff' : '#000';
+  key.textContent = String(index + 1);
+  return key;
+}
 const WHEEL_NAVIGATION_THRESHOLD = 48;
 const WHEEL_NAVIGATION_RESET_MS = 220;
 const MAX_SNAPSHOT_EDGE = 2560;
@@ -268,7 +271,7 @@ function newSessionId() {
 }
 
 function defaultRoster() {
-  return Array.from({ length: 8 }, (_, index) => `學員${String.fromCharCode(65 + index)}`);
+  return Array.from({ length: 8 }, (_, index) => `學員${index + 1}`);
 }
 
 function loadRoster() {
@@ -286,6 +289,11 @@ function confirmRoster(names) {
   if (!Array.isArray(names) || names.length !== 8 ||
       names.some(name => typeof name !== 'string' || !name.trim())) throw new Error('學員名單格式錯誤');
   return names.map(name => name.trim().slice(0, 24));
+}
+
+function restoredRoster(names) {
+  const roster = confirmRoster(names);
+  return roster.every((name, i) => name === '學員' + 'ABCDEFGH'[i]) ? defaultRoster() : roster;
 }
 
 function setSessionRoster(names) {
@@ -722,7 +730,7 @@ function hydrateTab(tab, saved) {
     return;
   }
   tab.sessionId = saved.sessionId;
-  if (saved.roster) tab.roster = confirmRoster(saved.roster);
+  if (saved.roster) tab.roster = restoredRoster(saved.roster);
   tab.pendingNames = Array.isArray(saved.pendingNames) ? saved.pendingNames.map(String) : [];
   tab.currentTime = Math.max(0, Number(saved.currentTime) || 0);
   tab.duration = Math.max(0, Number(saved.duration) || 0);
@@ -743,7 +751,7 @@ function hydrateTab(tab, saved) {
     : [];
   tab.kept = Boolean(saved.kept || tab.assignments.length);
   tab.rejected = Boolean(saved.rejected);
-  tab.starred = Boolean(saved.starred);
+  tab.starred = !tab.rejected && Boolean(saved.starred);
   tab.playedSeconds = Math.max(0, Number(saved.playedSeconds) || 0);
   tab.played = Boolean(saved.played) || tab.playedSeconds >= 2;
   tab.hydrated = true;
@@ -2008,17 +2016,50 @@ window.onAnnotationChange = function onAnnotationChange() {
 };
 
 /* Triage */
-function editRoster(){
-  const input = prompt('依序編輯本場 1–8 號學員，使用逗號分隔。已分配的影片會一併更新。', APP.roster.join(', '));
-  if (!input) return;
-  try {
-    const names = confirmRoster(input.split(/[,，]/));
-    if (new Set(names.map(name => name.normalize().toLowerCase())).size !== 8) throw new Error('請使用不同的姓名或暱稱');
-    if (APP.tabs.some(t => t.assignments.length) && !confirm('確認套用到目前場次所有指派？')) return;
+function editRoster(event) {
+  // Avoid returning pointer focus to the opener, which consumes Space and Enter.
+  if (event.detail) event.currentTarget.blur();
+  const grid = $('#rosterFields');
+  grid.replaceChildren();
+  APP.roster.forEach((name, i) => {
+    const label = document.createElement('label');
+    label.append(rosterKey(i));
+    const field = document.createElement('input');
+    field.value = name;
+    field.placeholder = '學員' + (i + 1);
+    field.setAttribute('aria-label', field.placeholder + '姓名');
+    field.maxLength = 24;
+    field.required = true;
+    field.addEventListener('input', () => {
+      for (const input of grid.querySelectorAll('input')) input.setCustomValidity('');
+    });
+    label.append(field);
+    grid.append(label);
+  });
+  $('#rosterDialog').showModal();
+  grid.querySelector('input').select();
+}
+
+function saveRoster(event) {
+  event.preventDefault();
+  const fields = [...$('#rosterFields').querySelectorAll('input')];
+  const names = fields.map(field => field.value.trim());
+  const seen = new Set();
+  for (const [i, name] of names.entries()) {
+    const key = name.normalize().toLowerCase();
+    if (!name || seen.has(key)) {
+      fields[i].setCustomValidity(name ? '請使用不同的姓名或暱稱' : '請填寫學員姓名');
+      fields[i].reportValidity();
+      return;
+    }
+    seen.add(key);
+  }
+  if (names.some((name, i) => name !== APP.roster[i])) {
     setSessionRoster(names);
     APP.history.length = 0;
     renderRoster(); renderSession(); updateTriageUI();
-  } catch (e) { showToast(e.message); }
+  }
+  $('#rosterDialog').close();
 }
 function rememberDecision(tab) {
   const {id,rejected,starred,assignments,pendingNames,kept} = tab;
@@ -2062,9 +2103,7 @@ function renderRoster() {
     button.style.setProperty('--roster-color', rosterColor.color);
     button.style.setProperty('--roster-soft', rosterColor.soft);
 
-    const key = document.createElement('span');
-    key.className = 'roster-key';
-    key.textContent = String(index + 1);
+    const key = rosterKey(index);
     const label = document.createElement('span');
     label.className = 'roster-name';
     label.textContent = name;
@@ -2097,6 +2136,7 @@ function toggleRejected() {
   if (!tab) return;
   rememberDecision(tab);
   tab.rejected = !tab.rejected;
+  if (tab.rejected) tab.starred = false;
   renderRoster();
   updateTriageUI();
   renderSession();
@@ -2125,6 +2165,8 @@ function toggleStarred() {
   if (!tab) return;
   rememberDecision(tab);
   tab.starred = !tab.starred;
+  if (tab.starred) tab.rejected = false;
+  renderRoster();
   updateTriageUI();
   renderSession();
   schedulePersist(tab);
@@ -2230,7 +2272,7 @@ function applyImportedState(tab, imported) {
   }
   tab.kept = Boolean(imported.kept || tab.assignments.length);
   tab.rejected = Boolean(imported.rejected);
-  tab.starred = Boolean(imported.starred);
+  tab.starred = !tab.rejected && Boolean(imported.starred);
   tab.playedSeconds = Math.max(0, Number(imported.playedSeconds) || tab.playedSeconds);
   tab.played = Boolean(imported.played) || tab.playedSeconds >= 2;
   schedulePersist(tab, 0);
@@ -2278,7 +2320,7 @@ async function importJSON(file) {
         matches.set(tab,record);
       }
       if (!matches.size) throw new Error('匯入檔內的檔名與目前場次不相符');
-      const names = data.roster ? confirmRoster(data.roster) : null;
+      const names = data.roster ? restoredRoster(data.roster) : null;
       const rosterChanges = names && names.some((n,i) => n !== APP.roster[i]);
       if (rosterChanges && matches.size !== APP.tabs.length) {
         throw new Error('部分影片與名單不符，未變更場次。請先開啟同一堂課的影片。');
@@ -2397,7 +2439,7 @@ function prefixedOutputFileName(prefix, originalName) {
 function uniqueRosterFolderNames() {
   const used = new Set(['淘汰']);
   return APP.roster.map((name, index) => {
-    const base = sanitizePathSegment(name, `學員${String.fromCharCode(65 + index)}`);
+    const base = sanitizePathSegment(name, `學員${index + 1}`);
     let candidate = base;
     let suffix = 2;
     while (used.has(candidate.toLocaleLowerCase())) {
@@ -4299,6 +4341,8 @@ dom.btnAddWave.addEventListener('click', toggleWaveMarker);
 dom.btnUndo.addEventListener('click', undoAnnotation);
 dom.btnClearFrame.addEventListener('click', clearVisibleAnnotations);
 $('#editRoster').addEventListener('click', editRoster);
+$('#rosterForm').addEventListener('submit', saveRoster);
+$('#cancelRoster').addEventListener('click', () => $('#rosterDialog').close());
 $('#undoDecision').addEventListener('click', undoDecision);
 dom.btnReject.addEventListener('click', toggleRejected);
 dom.btnStar.addEventListener('click', toggleStarred);
@@ -4716,7 +4760,16 @@ document.addEventListener('keydown', (event) => {
     target?.closest('input, textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]')
   );
   if (dom.workspace.classList.contains('hidden') || event.isComposing || event.defaultPrevented ||
-      dom.organizeDialog?.open || APP._organizeRunning || editingTarget || event.altKey || $('#options').open) return;
+      dom.organizeDialog?.open || APP._organizeRunning || event.altKey || $('#rosterDialog').open ||
+      $('#options').open || $('#resumeDialog')?.open) return;
+  // Playlist redraws can refocus the open button. Space belongs to the player.
+  if (event.code === 'Space' && !event.ctrlKey && !event.metaKey &&
+      (!editingTarget || target?.matches('input[type="range"], select'))) {
+    event.preventDefault();
+    if (!event.repeat) togglePlay();
+    return;
+  }
+  if (editingTarget) return;
   if (event.ctrlKey || event.metaKey) {
     if (event.code === 'KeyZ' && !event.repeat && !event.shiftKey) {
       event.preventDefault();
@@ -4751,17 +4804,13 @@ document.addEventListener('keydown', (event) => {
     return;
   }
 
-  if (target?.closest('button') && ['Space','Enter'].includes(event.code)) return;
+  if (target?.closest('button') && event.code === 'Enter') return;
 
   switch (event.code) {
     case 'Enter':
     case 'NumpadEnter':
       event.preventDefault();
       if (toggleCommand) keepAndNext();
-      break;
-    case 'Space':
-      event.preventDefault();
-      if (toggleCommand) togglePlay();
       break;
     case 'ArrowLeft':
       event.preventDefault();

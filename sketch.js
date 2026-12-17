@@ -1,4 +1,4 @@
-/* LineUp annotation overlay — native Canvas 2D, event-driven. lineup-build:2026.12.17.9 */
+/* LineUp annotation overlay — native Canvas 2D, event-driven. lineup-build:2026.12.17.10 */
 'use strict';
 
 const ANNOTATION_DISPLAY_DURATION_SECONDS = 2.5;
