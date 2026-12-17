@@ -7,6 +7,7 @@ const outputDirectory = path.join(projectRoot, 'dist');
 const publicAssets = [
   '_headers',
   'media-index.js',
+  'finder.js',
   'app.js',
   'apple-touch-icon.png',
   'favicon.png',

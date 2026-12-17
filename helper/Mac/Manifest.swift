@@ -12,7 +12,7 @@ func require(_ condition: Bool, _ message: String) throws {
 
 let studentPrefix = "LineUp・學員・"
 let rejectTag = "LineUp・淘汰", keepTag = "LineUp・保留", starTag = "LineUp・重點"
-let palette = [6,5,4,7,2,1,3,0] // Finder red, yellow, blue, gray, green, orange, purple, none
+let palette = [6,5,4,1,2,7,3,0] // Finder red, yellow, blue, gray, green, orange, purple, none
 let videoTypes = Set("mp4 m4v mov webm mkv avi ogv ogg 3gp 3g2 ts mts m2ts flv wmv mpg mpeg m2v vob".split(separator:" ").map(String.init))
 
 struct Clip: Codable {

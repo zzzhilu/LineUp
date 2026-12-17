@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
@@ -24,6 +24,7 @@ jobs:
           npm run build
           ditto -c -k --keepParent dist .qa/helper/LineUp-Web.zip
           cp helper/README.md .qa/helper/README.md
+          cp LICENSE .qa/helper/LICENSE
           cd .qa/helper
           shasum -a 256 *.zip | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
@@ -32,6 +33,7 @@ jobs:
           path: |
             .qa/helper/*.zip
             .qa/helper/README.md
+            .qa/helper/LICENSE
             .qa/helper/SHA256SUMS
           retention-days: 30
           if-no-files-found: error

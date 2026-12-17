@@ -96,7 +96,7 @@ struct Delta: View {
             Text(row.clip.path).font(.system(size:13,weight:.medium)).textSelection(.enabled)
             ForEach(row.additions,id:\.self) { raw in
                 HStack(spacing:6) {
-                    let colors: [Color] = [.secondary,.orange,.purple,.green,.blue,.yellow,.red,.gray]
+                    let colors: [Color] = [.secondary,.gray,.green,.purple,.blue,.yellow,.red,.orange]
                     Circle().fill(colors[Int(raw.suffix(1)) ?? 0]).frame(width:8,height:8)
                     Text("＋ "+tagName(raw)).foregroundStyle(mint)
                 }
