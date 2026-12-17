@@ -48,6 +48,11 @@ try {
   await page.click('#editRoster');
   const fields=page.locator('#rosterFields input');
   assert.equal(await fields.count(),8);
+  for(const root of ['#rosterList','#rosterFields']) {
+    const colors=await page.locator(root+' .roster-key').evaluateAll(keys=>keys.map(k=>getComputedStyle(k).backgroundColor));
+    assert.equal(new Set(colors).size,8);
+    assert.deepEqual(colors.slice(0,4),['rgb(255, 0, 0)','rgb(255, 255, 0)','rgb(0, 0, 255)','rgb(255, 255, 255)']);
+  }
   for(let i=0;i<8;i++) assert.equal(await fields.nth(i).inputValue(),'學員'+(i+1));
   await fields.first().fill('學員2');
   await page.click('#rosterForm button[type=submit]');
@@ -92,6 +97,7 @@ try {
   }
   await page.waitForFunction(()=>document.querySelector('#fpsIndicator option:checked').textContent.includes('原生 · 60'));
   await page.waitForSelector('#toast.hidden',{state:'attached'});
+  await page.mouse.move(1,1); // Leave the stage after closing the centered roster dialog.
   await page.hover('#stage');
   await page.waitForSelector('#tip:not(.hidden)');
   assert.match(await page.innerText('#tip'),/逐格/);

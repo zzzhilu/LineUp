@@ -4,15 +4,18 @@
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
 const COMMON_FPS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 119.88, 120, 240];
 const ROSTER_COLORS = [
-  { color: '#E69F00', soft: 'rgba(230, 159, 0, .17)' },
-  { color: '#56B4E9', soft: 'rgba(86, 180, 233, .17)' },
-  { color: '#009E73', soft: 'rgba(0, 158, 115, .17)' },
-  { color: '#F0E442', soft: 'rgba(240, 228, 66, .17)' },
-  { color: '#0072B2', soft: 'rgba(0, 114, 178, .2)' },
-  { color: '#D55E00', soft: 'rgba(213, 94, 0, .2)' },
-  { color: '#CC79A7', soft: 'rgba(204, 121, 167, .18)' },
-  { color: '#A7A7A7', soft: 'rgba(167, 167, 167, .17)' },
-];
+  '#FF0000', '#FFFF00', '#0000FF', '#FFFFFF',
+  '#42DF57', '#FF8A24', '#BE79FF', '#19E0CA',
+].map(color => ({ color, soft: color + '29' }));
+
+function rosterKey(index) {
+  const key = document.createElement('span');
+  key.className = 'roster-key';
+  key.style.backgroundColor = ROSTER_COLORS[index].color;
+  key.style.color = index === 2 ? '#fff' : '#000';
+  key.textContent = String(index + 1);
+  return key;
+}
 const WHEEL_NAVIGATION_THRESHOLD = 48;
 const WHEEL_NAVIGATION_RESET_MS = 220;
 const MAX_SNAPSHOT_EDGE = 2560;
@@ -2018,8 +2021,7 @@ function editRoster() {
   grid.replaceChildren();
   APP.roster.forEach((name, i) => {
     const label = document.createElement('label');
-    label.textContent = String(i + 1);
-    label.style.color = ROSTER_COLORS[i].color;
+    label.append(rosterKey(i));
     const field = document.createElement('input');
     field.value = name;
     field.placeholder = '學員' + (i + 1);
@@ -2099,9 +2101,7 @@ function renderRoster() {
     button.style.setProperty('--roster-color', rosterColor.color);
     button.style.setProperty('--roster-soft', rosterColor.soft);
 
-    const key = document.createElement('span');
-    key.className = 'roster-key';
-    key.textContent = String(index + 1);
+    const key = rosterKey(index);
     const label = document.createElement('span');
     label.className = 'roster-name';
     label.textContent = name;
