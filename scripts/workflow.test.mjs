@@ -61,6 +61,7 @@ test('60 clips, actual organization path with memory-only output',async t=>{
   assert.equal(a.tabs.filter(x=>x.objectURL).length,3);
   const before=get('#sessionList').added;
   c.toggleStarred();assert.equal(get("#sessionList").added,before);t.diagnostic('Rows appended by one S = '+(get('#sessionList').added-before));
+  assert.equal(a.video.handlers.error.filter(x=>x.once).length,0);
   t.diagnostic('Outstanding one-shot video error listeners after two successful loads = '+a.video.handlers.error.filter(x=>x.once).length);
   a.tabs.forEach((x,i)=>Object.assign(x,{assignments:i<10?[0]:i<12?[0,1]:[],starred:i>=12&&i<20,rejected:i>=20&&i<50}));
   c.putPersistedRecord=async()=>true;
@@ -91,10 +92,17 @@ test('130 clips capped at 128, then a full batch reports overflow',async t=>{
   await c.addFiles([file(135)]);assert.match(get("#toast").textContent,/超限/);
   assert.equal(a.tabs.length,128);
 });
-test('default step of unlabelled 60 fps source', async t=>{
-  const {ctx:c,a,load}=setup();await load();c.stepFrames(1);
-  t.diagnostic('FPS setting = '+c.activeFPS()+', seconds = '+a.video.currentTime);
-  assert.equal(a.video.currentTime*60,2);
+test('manual override and exact frame starts keep seeking in the same display interval',async()=>{
+  const {ctx:c,a,load}=setup();
+  await load();const tab=c.getActiveTab();
+  vm.runInContext(readFileSync('media-index.js','utf8'),c);
+  tab.frameIndex={times:[0,1/60,2/60,4/60,5/60],fps:48,variable:true};
+  c.stepFrames(1);assert.equal(a.frameTime(a.video.currentTime),1/60);
+  c.stepFrames(2);assert.equal(a.frameTime(a.video.currentTime),4/60);
+  c.stepFrames(-1);assert.equal(a.frameTime(a.video.currentTime),2/60);
+  tab.fpsMode='manual';tab.fps=30;a.video.currentTime=0;
+  c.stepFrames(1);assert.equal(a.frameTime(a.video.currentTime),1/30);
+  c.stepFrames(-10);assert.equal(a.frameTime(a.video.currentTime),0);
 });
 test('G skips rejected clips and advances to next pending decision',async t=>{
   const {ctx:c,a,load,key}=setup();await load(3);key('KeyS');key('KeyX');await c.activateTab(2);key('KeyG');

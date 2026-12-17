@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.3 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.17.4 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -258,7 +258,7 @@ Object.defineProperties(APP, {
 APP.annotationTolerance = annotationTolerance;
 
 function loadReviewPreferences() {
-  const defaults = { autoplay:false, advanceReject:true, rememberSpeed:true, wheel:true, hints:true };
+  const defaults = { autoplay:false, advanceReject:true, preload:true, rememberSpeed:true, wheel:true, hints:true };
   try {
     const saved = JSON.parse(localStorage.getItem('lineup-review') || '{}');
     for (const key of Object.keys(defaults)) if (typeof saved[key] === 'boolean') defaults[key]=saved[key];
@@ -454,7 +454,9 @@ function activeFPS() {
 }
 
 function annotationTolerance() {
-  return 0.45 / activeFPS();
+  const n=frameNumberAt(dom.video.currentTime || 0);
+  const span=frameStart(n+1)-frameStart(n);
+  return 0.45 * (span>0 ? span : 1/activeFPS());
 }
 
 function fileExtension(name) {
@@ -565,6 +567,7 @@ function annotationHasContent(annotation) {
 }
 
 function annotationForTime(time = dom.video.currentTime) {
+  time = APP.frameTime(time);
   return APP.annotations.find(
     (annotation) => Math.abs(Number(annotation.timestamp) - time) <= annotationTolerance()
   ) || null;
@@ -639,7 +642,7 @@ async function persistTab(tab) {
     dom.autosaveStatus.lastChild.textContent = ' 無法使用本機儲存';
     return false;
   }
-  if (tab.id === APP.activeTabId) tab.currentTime = Number(dom.video.currentTime) || 0;
+  if (tab.id === APP.activeTabId && !tab.loading && !tab.problem) tab.currentTime = Number(dom.video.currentTime) || 0;
   const payload = serializableTab(tab);
   let written = false;
   try {
@@ -906,7 +909,7 @@ async function resort() {
       showToast('使用容器建立時間 · '+APP.tabs.filter(t=>!t.capturedAt).length+' 支改用修改時間');
     }
     APP.tabs.sort(compareClips);
-    enforceMemoryWindow();
+    enforceMemoryWindow(); warmNext();
     renderSession(); updateTriageUI(); followActive();
   } finally { selector.disabled=false; }
 }
@@ -980,13 +983,150 @@ async function appendFiles(
     await activateTab(APP.tabs[0].id);
     setSessionPanel(window.innerWidth>=1450 && tabs.length>1);
   } else {
-    enforceMemoryWindow();
+    enforceMemoryWindow(); warmNext();
     renderSession(); updateTriageUI(); followActive();
   }
   showToast(message,overflow || fileList.errors.length ? 5200 : 2000);
 }
 
+// Only current and adjacent tabs retain indexes. An unrecognized container keeps native playback.
+function requestIndex(tab) {
+  if (!window.LineUpMedia || !tab.objectURL || tab.indexPromise) return;
+  const url = tab.objectURL;
+  tab.indexPromise = window.LineUpMedia.index(tab.proxy || tab.file).then(index => {
+    if (!index || tab.objectURL !== url) return;
+    tab.frameIndex = index;
+    applyTiming(tab);
+    if (getActiveTab() === tab) {
+      refreshFPS(tab);
+      updateTimeUI(true);
+      window.requestAnnotationRender?.();
+    }
+  });
+}
+
+function applyTiming(tab) {
+  if (tab.duration && tab.frameIndex?.times.at(-1) >= tab.duration + 0.001) tab.frameIndex=null;
+  if (tab.fpsMode !== 'manual') tab.fps=tab.frameIndex?.fps || guessFPS((tab.proxy || tab.file).name);
+}
+
+function refreshFPS(tab) {
+  dom.fpsIndicator.value = tab.fpsMode === 'manual' ? String(tab.fps) : 'auto';
+  const option = dom.fpsIndicator.querySelector('option[value="auto"]');
+  const index=tab.frameIndex;
+  if (option) option.textContent = index
+    ? (index.variable ? 'VFR · ' : '原生 · ') + Number(index.fps.toFixed(3))
+    : '推估 · '+guessFPS((tab.proxy || tab.file).name);
+  dom.videoMeta.textContent = [
+    tab.width && tab.height ? tab.width+'×'+tab.height : '',
+    index?.codec,tab.proxy ? '代理預覽' : '',formatBytes(tab.file.size)
+  ].filter(Boolean).join(' · ');
+}
+
+function indexedTimes() {
+  const tab=getActiveTab();
+  return tab?.fpsMode==='auto' && tab.frameIndex?.times;
+}
+
+function frameNumberAt(seconds) {
+  const times=indexedTimes();
+  if (times) return window.LineUpMedia.frameAt(times,seconds);
+  const duration=timelineDuration();
+  const max=duration ? Math.max(0,Math.ceil(duration*activeFPS()-1e-6)-1) : Infinity;
+  return clamp(Math.floor(seconds*activeFPS()+1e-5),0,max);
+}
+
+function frameStart(frame) {
+  const times=indexedTimes();
+  return times ? times[clamp(frame,0,times.length-1)] : frame/activeFPS();
+}
+APP.frameTime = time => frameStart(frameNumberAt(time));
+
+function seekFrame(frame) {
+  const duration=timelineDuration();
+  if (!duration) return;
+  const n=clamp(frame,0,frameNumberAt(duration));
+  const time=frameStart(n);
+  const next=n===frameNumberAt(duration) ? duration : frameStart(n+1);
+  // Seek inside the presentation interval to avoid rounding down at an exact boundary.
+  dom.video.currentTime = clamp(time + Math.min(0.0005,(next-time)/8),0,duration);
+  updateTimeUI(true);
+  window.requestAnnotationRender?.();
+}
+
+const mediaHandlers=[];
+function onMedia(type,listener) {
+  mediaHandlers.push([type,listener]);
+  bindMedia(dom.video,type,listener);
+}
+function bindMedia(video,type,listener) {
+  video.addEventListener(type,event=>{
+    if (dom.video===video) listener(event);
+  });
+}
+
+let preload=null, preloadTimer;
+function releasePreload() {
+  clearTimeout(preloadTimer);
+  if (!preload) return;
+  const video=preload.video;
+  preload=null;
+  video.removeAttribute('src');
+  video.load();
+}
+function warmNext() {
+  clearTimeout(preloadTimer);
+  const tab=APP.tabs[APP.tabs.indexOf(getActiveTab())+1];
+  if (preload && preload.tab!==tab) releasePreload();
+  if (!tab?.objectURL || preload || !APP.preferences.preload || tab.problem) return;
+  preloadTimer=setTimeout(()=>{
+    if (APP._organizeRunning || !tab.objectURL || APP.tabs[APP.tabs.indexOf(getActiveTab())+1]!==tab) return;
+    const video=document.createElement('video');
+    video.muted=true;
+    video.preload='auto';
+    video.playsInline=true;
+    preload={tab,video};
+    requestIndex(tab);
+    video.addEventListener('loadeddata',()=>{
+      if (preload?.video!==video) return;
+      tab.duration=video.duration;
+      renderSession();
+    },{once:true});
+    video.src=tab.objectURL;
+    video.load();
+  },150);
+}
+function mountPlayer(tab) {
+  const warmed=preload?.tab===tab && preload.video.readyState>=2 && !preload.video.error;
+  const video=warmed ? preload.video : document.createElement('video');
+  if (warmed) preload=null;
+  releasePreload();
+  const old=dom.video;
+  video.id='video';
+  video.playsInline=true;
+  video.preload='auto';
+  video.dataset.tabId=String(tab.id);
+  dom.video=APP.video=video;
+  old.replaceWith(video);
+  for (const [type,listener] of mediaHandlers) bindMedia(video,type,listener);
+  old.removeAttribute('src');
+  old.load();
+  applyGlobalAudio();
+  $('#mediaFailure').classList.add('hidden');
+  tab.problem='';
+  requestIndex(tab);
+  if (warmed) onMetadata();
+  else {
+    video.src=tab.objectURL;
+    video.load();
+  }
+  warmNext();
+}
+
 function releaseTabMemory(tab) {
+  if (preload?.tab===tab) releasePreload();
+  tab.frameIndex=null;
+  tab.indexPromise=null;
   if (tab?.objectURL) {
     URL.revokeObjectURL(tab.objectURL);
     tab.objectURL = null;
@@ -998,7 +1138,7 @@ function enforceMemoryWindow() {
   if (activeIndex < 0) return;
   APP.tabs.forEach((tab, index) => {
     if (Math.abs(index - activeIndex) <= 1) {
-      if (!tab.objectURL) tab.objectURL = URL.createObjectURL(tab.file);
+      if (!tab.objectURL) tab.objectURL = URL.createObjectURL(tab.proxy || tab.file);
     } else {
       releaseTabMemory(tab);
     }
@@ -1007,7 +1147,7 @@ function enforceMemoryWindow() {
 
 function saveActiveTabState(immediate = false) {
   const tab = getActiveTab();
-  if (!tab) return;
+  if (!tab || tab.loading || tab.problem) return;
   tab.currentTime = Number(dom.video.currentTime) || 0;
   tab.playbackRate = dom.video.playbackRate || tab.playbackRate;
   if (immediate) persistTab(tab);
@@ -1027,7 +1167,7 @@ function cancelMediaInteractionState() {
 }
 
 async function activateTab(id) {
-  if (id === APP.activeTabId && dom.video.currentSrc) {
+  if (id === APP.activeTabId && dom.video.currentSrc && !getActiveTab()?.problem) {
     if (window.innerWidth < 950) setSessionPanel(false);
     return;
   }
@@ -1049,10 +1189,8 @@ async function activateTab(id) {
   APP.pendingAnglePoints = [];
   enforceMemoryWindow();
   ++APP._loadGeneration;
-  dom.video.dataset.tabId = String(id);
-  dom.video.src = tab.objectURL;
-  dom.video.load();
-  applyGlobalAudio();
+  tab.loading=true;
+  mountPlayer(tab);
 
   renderTabs();
   renderSession();
@@ -1110,7 +1248,7 @@ function closeTab(id) {
     APP.activeTabId = null;
     activateTab(APP.tabs[Math.min(index, APP.tabs.length - 1)].id);
   } else {
-    enforceMemoryWindow();
+    enforceMemoryWindow(); warmNext();
     updateTriageUI();
   }
 
@@ -1278,14 +1416,7 @@ function updateActiveUI() {
   if (!tab) return;
   dom.activeFileName.textContent = tab.fileName;
   dom.timeDuration.textContent = formatClock(tab.duration);
-  dom.fpsIndicator.value = tab.fpsMode === 'manual' ? String(tab.fps) : 'auto';
-  const autoOption = dom.fpsIndicator.querySelector('option[value="auto"]');
-  if (autoOption) autoOption.textContent = '推估 · '+guessFPS(tab.fileName);
-  dom.videoMeta.textContent = [
-    tab.width && tab.height ? `${tab.width}×${tab.height}` : null,
-    `${tab.fps}fps`,
-    formatBytes(tab.file.size),
-  ].filter(Boolean).join(' · ');
+  refreshFPS(tab);
   updateSpeedUI();
   renderLoop();
   renderTimelineMarkers();
@@ -1335,9 +1466,11 @@ async function togglePlay() {
   }
   APP._timelineResumeAfterSeek = false;
   if (dom.video.paused) {
+    const video=dom.video;
     try {
-      await dom.video.play();
+      await video.play();
     } catch {
+      if (video!==dom.video) return;
       showToast('瀏覽器阻止了播放，請再按一次播放鍵。');
       setPlayState(false);
     }
@@ -1348,24 +1481,15 @@ async function togglePlay() {
 
 function stepFrames(count) {
   const tab = getActiveTab();
-  if (!tab) return;
+  if (!tab || tab.loading || tab.problem) return;
   const startTime = APP._timelinePendingTime ?? dom.video.currentTime;
   cancelTimelineSeekQueue();
   dom.video.pause();
-  const target = startTime + (count / activeFPS());
-  dom.video.currentTime = clamp(target, 0, Number.isFinite(dom.video.duration) ? dom.video.duration : tab.duration);
-  updateTimeUI(true);
-  window.requestAnnotationRender?.();
+  seekFrame(frameNumberAt(startTime)+count);
 }
 
 function applyStageScrubFrame(frame) {
-  const tab = getActiveTab();
-  if (!tab || !Number.isFinite(frame)) return;
-  const duration = Number(dom.video.duration) || tab.duration || 0;
-  const time = clamp(frame / activeFPS(), 0, duration);
-  dom.video.currentTime = time;
-  updateTimeUI(true);
-  window.requestAnnotationRender?.();
+  if (getActiveTab() && Number.isFinite(frame)) seekFrame(frame);
 }
 
 function queueStageScrubFrame(frame) {
@@ -1399,8 +1523,8 @@ function beginStageScrub(event) {
     button: event.button,
     startX: event.clientX,
     startY: event.clientY,
-    startFrame: Math.round(scrubStartTime * activeFPS()),
-    maxFrame: Math.max(0, Math.ceil(duration * activeFPS()) - 1),
+    startFrame: frameNumberAt(scrubStartTime),
+    maxFrame: frameNumberAt(duration),
     deadzone: event.pointerType === 'touch' ? 10 : 6,
     pixelsPerFrame: event.pointerType === 'touch' ? 7 : 5,
     wasPlaying: !dom.video.paused,
@@ -1660,7 +1784,7 @@ function updateTimeUI(forceTimeline = false) {
   const duration = Number(dom.video.duration) || tab.duration || 0;
   dom.timeCurrent.textContent = formatClock(current);
   dom.timeDuration.textContent = formatClock(duration);
-  dom.frameNumber.textContent = `F ${String(Math.max(0, Math.round(current * activeFPS()))).padStart(6, '0')}`;
+  dom.frameNumber.textContent = `F ${String(frameNumberAt(current)).padStart(6, '0')}`;
   if ((forceTimeline || !APP._timelineScrubbing) && duration > 0) {
     dom.timeline.value = String((current / duration) * 100);
     dom.timeline.style.setProperty('--played',dom.timeline.value+'%');
@@ -1865,7 +1989,7 @@ function undoAnnotation() {
 }
 
 function clearFrameAnnotations() {
-  const time = dom.video.currentTime;
+  const time = APP.frameTime(dom.video.currentTime);
   const tab = getActiveTab();
   if (!tab) return;
   tab.annotations = tab.annotations.filter(
@@ -3263,6 +3387,7 @@ async function performOrganization(plan) {
     const activeId = APP.activeTabId;
     stopPlayTracker();
     cancelMediaInteractionState();
+    releasePreload();
     dom.video.pause();
     dom.video.removeAttribute('src');
     dom.video.load();
@@ -4064,7 +4189,7 @@ function fitStage() {
 }
 if (window.ResizeObserver) new ResizeObserver(fitStage).observe(dom.stageWrapper);
 window.addEventListener('resize',fitStage);
-dom.video.addEventListener('resize',fitStage);
+onMedia('resize',fitStage);
 /* Event wiring */
 dom.btnOpenSession.addEventListener('click', openDirectorySession);
 dom.btnOpenVideo.addEventListener('click', () => dom.videoInput.click());
@@ -4127,6 +4252,7 @@ for (const input of $$('[data-pref]')) {
   input.checked = APP.preferences[input.dataset.pref];
   input.addEventListener('change',()=>{
     APP.preferences[input.dataset.pref] = input.checked;
+    if (input.dataset.pref==='preload') input.checked ? warmNext() : releasePreload();
     try {localStorage.setItem('lineup-review',JSON.stringify(APP.preferences));} catch { /* session only */ }
   });
 }
@@ -4258,7 +4384,7 @@ $('#applyFPS').addEventListener('click',()=>{
   APP.batchFPS=fps;
   for (const clip of APP.tabs) {
     clip.fpsMode=fps ? 'manual' : 'auto';
-    clip.fps=fps || guessFPS(clip.fileName);
+    clip.fps=fps || clip.frameIndex?.fps || guessFPS(clip.fileName);
     schedulePersist(clip);
   }
   renderSession();updateActiveUI();
@@ -4269,7 +4395,7 @@ dom.fpsIndicator.addEventListener('change', () => {
   if (!tab) return;
   if (dom.fpsIndicator.value === 'auto') {
     tab.fpsMode = 'auto';
-    tab.fps = guessFPS(tab.fileName);
+    tab.fps = tab.frameIndex?.fps || guessFPS(tab.fileName);
   } else {
     tab.fpsMode = 'manual';
     tab.fps = Number(dom.fpsIndicator.value);
@@ -4336,7 +4462,7 @@ function updateTimelinePreview(time, duration = timelineDuration()) {
   dom.timeCurrent.textContent = formatClock(target);
   dom.timeDuration.textContent = formatClock(duration);
   dom.frameNumber.textContent =
-    `F ${String(Math.max(0, Math.round(target * activeFPS()))).padStart(6, '0')}`;
+    `F ${String(frameNumberAt(target)).padStart(6, '0')}`;
 }
 
 function maybeResumeAfterTimelineSeek() {
@@ -4475,11 +4601,17 @@ window.addEventListener('blur', () => {
   endTimelineScrub(null, true);
 });
 
-dom.video.addEventListener('loadedmetadata', () => {
+onMedia('loadedmetadata',onMetadata);
+function onMetadata() {
   const tab = getActiveTab();
   if (!tab || String(tab.id) !== dom.video.dataset.tabId) return;
+  if (!dom.video.videoWidth && dom.video.readyState>=1) {
+    showMediaFailure('只讀到音軌，沒有可用的影像'); return;
+  }
+  tab.loading=false;
   fitStage();
   tab.duration = Number(dom.video.duration) || tab.duration;
+  applyTiming(tab);
   tab.width = dom.video.videoWidth;
   tab.height = dom.video.videoHeight;
   dom.video.currentTime = clamp(tab.currentTime, 0, Math.max(0, tab.duration - annotationTolerance()));
@@ -4494,8 +4626,8 @@ dom.video.addEventListener('loadedmetadata', () => {
     if (dom.video.currentTime >= tab.duration - 0.08) dom.video.currentTime = 0;
     void togglePlay();
   }
-});
-dom.video.addEventListener('durationchange', () => {
+}
+onMedia('durationchange', () => {
   const tab = getActiveTab();
   if (tab && Number.isFinite(dom.video.duration)) {
     tab.duration = dom.video.duration;
@@ -4503,16 +4635,16 @@ dom.video.addEventListener('durationchange', () => {
     renderWaves();
   }
 });
-dom.video.addEventListener('play', () => setPlayState(true));
-dom.video.addEventListener('pause', () => {
+onMedia('play', () => setPlayState(true));
+onMedia('pause', () => {
   setPlayState(false);
   saveActiveTabState();
 });
-dom.video.addEventListener('ended', () => {
+onMedia('ended', () => {
   enforceLoop();
   if (!getActiveTab()?.loop.enabled) setPlayState(false);
 });
-dom.video.addEventListener('timeupdate', () => {
+onMedia('timeupdate', () => {
   enforceLoop();
   if (APP._timelinePendingTime === null) updateTimeUI();
   else updateTimelinePreview(APP._timelinePendingTime);
@@ -4521,7 +4653,7 @@ dom.video.addEventListener('timeupdate', () => {
   }
   schedulePersist(getActiveTab(), 2000);
 });
-dom.video.addEventListener('seeked', () => {
+onMedia('seeked', () => {
   if (APP._timelinePendingTime !== null) {
     updateTimelinePreview(APP._timelinePendingTime);
     if (APP._timelineSeekRAF === null) {
@@ -4537,21 +4669,48 @@ dom.video.addEventListener('seeked', () => {
     queueStageScrubFrame(APP._stageScrubPendingFrame);
   }
 });
-dom.video.addEventListener('ratechange', () => {
+onMedia('ratechange', () => {
   const tab = getActiveTab();
   if (!tab || !SPEEDS.includes(dom.video.playbackRate)) return;
   tab.playbackRate = dom.video.playbackRate;
   updateSpeedUI();
 });
-dom.video.addEventListener('error', () => {
-  const tab = getActiveTab();
-  if (!tab || String(tab.id) !== dom.video.dataset.tabId) return;
-  const extension = fileExtension(tab.fileName);
-  if (extension === 'mts' || extension === 'm2ts') {
-    showToast('這是 MTS 容器。影片本身可能是 H.264，但瀏覽器不能直接開；下一階段會加入「整理格式（不影響畫質）」功能。', 8000);
-  } else {
-    showToast('這台電腦無法解碼此影片。可改用 Safari，或將相機設定改為 H.264／HEVC 4:2:0。', 8000);
-  }
+function showMediaFailure(reason) {
+  const tab=getActiveTab();
+  if (!tab) return;
+  tab.problem=reason;
+  tab.loading=false;
+  dom.video.pause();
+  setPlayState(false);
+  $('#mediaFailure').classList.remove('hidden');
+  $('#failureLabel').textContent=tab.fileName+' · '+reason;
+  $('#skipFailure').disabled=APP.tabs.at(-1)===tab;
+  renderSession();
+}
+onMedia('error',()=>{
+  const tab=getActiveTab();
+  if (!tab || !dom.video.error) return;
+  showMediaFailure(['mts','m2ts'].includes(fileExtension(tab.fileName))
+    ? '此裝置無法播放 MTS，請選同段 MP4 預覽'
+    : '無法讀取或解碼，請重試或使用 H.264 預覽');
+});
+$('#retryMedia').addEventListener('click',()=>{
+  const tab=getActiveTab();
+  if (!tab) return;
+  releaseTabMemory(tab);
+  tab.proxy=null;
+  activateTab(tab.id);
+});
+$('#skipFailure').addEventListener('click',()=>navigateAdjacentVideo(1));
+$('#chooseProxy').addEventListener('click',()=>$('#proxyFile').click());
+$('#proxyFile').addEventListener('change',event=>{
+  const tab=getActiveTab(),file=event.target.files[0];
+  event.target.value='';
+  if (!tab || !file || !tab.problem) return;
+  if (!confirm('請確認 '+file.name+' 是 '+tab.fileName+' 的同長度轉檔。僅供預覽，整理與交片仍使用原始檔。')) return;
+  releaseTabMemory(tab);
+  tab.proxy=file;
+  activateTab(tab.id);
 });
 
 document.addEventListener('keydown', (event) => {
@@ -4768,7 +4927,7 @@ document.addEventListener('pointerout',e=>{
 for (const type of ['pointerdown','keydown','wheel','focusout','scroll','blur','resize']) {
   window.addEventListener(type,hideTip,{capture:true,passive:true});
 }
-dom.video.addEventListener('play',hideTip);
+onMedia('play',hideTip);
 function showWaves(open) {
   $('#wavesDrawer').classList.toggle('hidden',!open);
   $('#showWaves').setAttribute('aria-expanded',String(open));

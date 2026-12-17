@@ -1,4 +1,4 @@
-/* LineUp — surf coach instrument panel. lineup-build:2026.12.17.3 */
+/* LineUp — surf coach instrument panel. lineup-build:2026.12.17.4 */
 :root {
   color-scheme: dark;
   --bg: #0b1014;
@@ -1571,3 +1571,6 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
 .session-item-meta.reject { color:var(--red); }
 .session-open>span:nth-child(2) { min-width:0; }
 .session-summary { font-variant-numeric:tabular-nums; }
+#mediaFailure { position:absolute;z-index:10;inset:0;background:var(--bg);display:grid;place-content:center;text-align:center;gap:14px;padding:20px;overflow-wrap:anywhere; }
+#mediaFailure button { padding:10px;background:var(--panel-raised);margin:4px; }
+#mediaFailure button:hover { color:var(--green); }
