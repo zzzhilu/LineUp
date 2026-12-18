@@ -17,6 +17,8 @@ try {
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
   page.setDefaultTimeout(8000);
   await page.goto('http://127.0.0.1:8080/');
+  assert.equal(await page.isVisible('#helperHint'),false);
+  assert.equal(await page.locator('#options #exportFinder').count(),0);
   for (const [width,height] of [[375,667],[1024,650],[1363,936]]) {
     await page.setViewportSize({width,height});
     const notice=page.locator('.browser-note');
@@ -168,6 +170,7 @@ try {
   await waitVideo();
   await page.click('#deliver');
   assert.match(await page.innerText('#deliverySize'),/2 份/);
+  assert.equal(await page.isVisible('#exportFinder'),false);
   await page.screenshot({path:'.qa/screens/delivery.png'});
   await page.click('#btnCancelOrganize');
   await page.locator('.session-item-name').first().click();
@@ -202,12 +205,28 @@ try {
   // Verify the exported file from a real folder, including a nested source.
   mkdirSync('.qa/lesson/DCIM',{recursive:true});
   copyFileSync('.qa/ramp.mp4','.qa/lesson/DCIM/wave.mp4');
-  await page.locator('#folderInput').setInputFiles('.qa/lesson');
-  await waitVideo();
-  await page.click('.roster-button[data-student-index="3"]');
-  await page.click('#openOptions');
-  const exportEvent=page.waitForEvent('download');
-  await page.click('#exportFinder');
+  // Exercise Safari routing in Chromium with a disposable desktop Safari profile.
+  const mac=await browser.newPage({
+    userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+    viewport:{width:1024,height:680}
+  });
+  mac.on('pageerror',e=>errors.push(e.message));
+  await mac.addInitScript(()=>Object.defineProperty(window,'showDirectoryPicker',{value:undefined}));
+  await mac.goto('http://127.0.0.1:8080/');
+  assert.ok(await mac.isVisible('#helperHint'));
+  await mac.screenshot({path:'.qa/screens/safari-home.png'});
+  await mac.locator('#folderInput').setInputFiles('.qa/lesson');
+  await mac.waitForSelector('.session-item');
+  await mac.waitForFunction(()=>document.querySelector('#video').readyState>=2);
+  await mac.click('.roster-button[data-student-index="3"]');
+  await mac.click('#deliver');
+  assert.match(await mac.innerText('#exportFinder'),/測試中/);
+  assert.match(await mac.innerText('#finderHelp'),/全班/);
+  assert.equal(await mac.isEnabled('#btnStartOrganize'),false);
+  await mac.screenshot({path:'.qa/screens/safari-delivery.png'});
+  await mac.selectOption('#recipient','0');
+  const exportEvent=mac.waitForEvent('download');
+  await mac.click('#exportFinder');
   const manifestFile=await exportEvent;
   assert.match(manifestFile.suggestedFilename(),/\.lineup$/);
   const manifest=JSON.parse(readFileSync(await manifestFile.path(),'utf8'));
@@ -217,7 +236,11 @@ try {
   assert.ok(manifest.clips[0].tags.includes('LineUp・學員・學員3'));
   assert.equal(manifest.clips[0].bytes,mp4.length);
   assert.ok(!('annotations' in manifest.clips[0]));
-  await page.click('#options .apply');
+  assert.equal(await mac.isChecked('#confirmDownloads'),false);
+  await mac.click('#btnCancelOrganize');
+  await mac.click('#deliver');
+  assert.equal(await mac.innerText('#finderStatus'),'');
+  await mac.close();
   // Also exercise opening an extracted review build from disk.
   await page.goto(new URL('../dist/index.html',import.meta.url).href);
   await page.locator('#videoInput').setInputFiles(files.slice(0,2));

@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.3 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.4 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -2558,9 +2558,20 @@ function downloadMode() {
   return 'local';
 }
 
+function isSafari() {
+  const ua = navigator.userAgent;
+  return /Version\/[\d.]+.*Safari\//.test(ua) &&
+    !/Chrome|Chromium|Edg|CriOS|FxiOS|OPiOS|DuckDuckGo|Android/i.test(ua);
+}
+
+function supportsFinderExport() {
+  return isSafari() && /Macintosh/.test(navigator.userAgent) && !isIOSLike();
+}
+
 function showBrowserAdvice() {
   const mode = downloadMode();
-  const safari = /Safari\//.test(navigator.userAgent) && !/Chrome|Chromium|Edg|CriOS|FxiOS|Android/.test(navigator.userAgent);
+  const safari = isSafari();
+  $('#helperHint').classList.toggle('hidden', !safari);
   const advice = $('#browserAdvice');
   const text = $('#safariLimit');
   const help = $('#downloadGuide');
@@ -2819,6 +2830,8 @@ function openOrganizationDialog(delivery = false) {
   $('#organizeKind').textContent = APP.delivery ? 'DELIVERY' : 'ARCHIVE';
   $('#modeField').classList.toggle('hidden',APP.delivery);
   $('#deliveryPanel').classList.toggle('hidden',!APP.delivery);
+  $('#finderExport').classList.toggle('hidden', !APP.delivery || !supportsFinderExport());
+  $('#finderStatus').textContent = '';
   $('#countTitle').textContent = APP.delivery ? '待交付' : '可整理';
   $('#rejectTitle').textContent = APP.delivery ? '排除淘汰' : '其中淘汰';
   const select = $('#recipient');
@@ -3382,7 +3395,7 @@ function setOrganizationProgress(current, total, title, detail = '') {
 
 function setOrganizationControlsDisabled(disabled) {
   [
-    $('#recipient'), $('#confirmDownloads'), $('#listOnly'),
+    $('#recipient'), $('#confirmDownloads'), $('#listOnly'), $('#exportFinder'),
     dom.organizeModeFolder,
     dom.organizeModeRename,
     dom.organizeActionCopy,
@@ -4513,6 +4526,7 @@ window.addEventListener('resize', positionVolumePopover);
 dom.btnSnapshot.addEventListener('click', exportSnapshot);
 dom.btnExport.addEventListener('click', exportJSON);
 $('#exportFinder').addEventListener('click', () => {
+  if (!APP.delivery || !dom.organizeDialog.open || !supportsFinderExport()) return;
   const status = $('#finderStatus');
   try {
     const manifest = globalThis.lineUpFinderManifest({
@@ -4520,7 +4534,7 @@ $('#exportFinder').addEventListener('click', () => {
     });
     downloadBlob(new Blob([JSON.stringify(manifest)],{type:'application/octet-stream'}),
       'LineUp_'+organizationRunKey()+'.lineup');
-    status.textContent = '已送出 '+manifest.clips.length+' 支影片的標籤資料，請用 Mac 版 Helper 開啟。含全班分類，請勿轉傳。';
+    status.textContent = '已匯出 '+manifest.clips.length+' 支影片的標籤資料，請用 LineUp Helper 開啟。';
   } catch (error) {
     status.textContent = /folder|path/.test(error.message)
       ? '請用「開啟資料夾」載入同一堂課的完整資料夾，確認路徑沒有重複。'
