@@ -294,3 +294,36 @@ test('Finder delivery is limited to Mac Safari, including when directory access 
     assert.equal(c.supportsFinderExport(),false,ua);
   }
 });
+
+test('video zoom clamps both limits, anchors at cursor, keeps panning within the source',()=>{
+  const {ctx:c,a}=setup();
+  const normal=a.stageView;
+  const start=c.stageViewAt(normal,4,.75,.2);
+  assert.equal(start.x+.75/start.scale,.75);
+  assert.equal(start.y+.2/start.scale,.2);
+  const more=c.stageViewAt(start,128,.75,.2);
+  assert.equal(more.scale,32);
+  assert.equal(more.x+.75/more.scale,.75);
+  const edge=c.stageViewAt(more,32,0,0,-100,100);
+  assert.equal(edge.x,1-1/32);
+  assert.equal(edge.y,0);
+  assert.deepEqual({...c.stageViewAt(edge,.05,.6,.4)},{scale:1,x:0,y:0});
+});
+test('vertical drags lock out seeks, preserve playback and reset on clip change',async()=>{
+  const {ctx:c,a,load,get}=setup();await load(2);
+  get('#stage').getBoundingClientRect=()=>({left:0,top:0,width:800,height:450});
+  const e={pointerId:1,pointerType:'mouse',button:0,clientX:400,clientY:225,preventDefault(){}};
+  a.video.paused=false;
+  c.beginStageScrub(e);
+  c.moveStageScrub({...e,clientY:205});
+  c.finishStageScrub({...e,clientX:700,clientY:109});
+  assert.equal(a.stageView.scale,2);
+  assert.equal(a.video.paused,false);
+  assert.equal(a._stageScrubPendingFrame,null);
+  c.beginStageScrub(e);
+  c.moveStageScrub({...e,clientY:110});
+  c.finishStageScrub(null,true);
+  assert.equal(a.stageView.scale,2);
+  await c.activateTab(a.tabs[1].id);
+  assert.equal(a.stageView.scale,1);
+});

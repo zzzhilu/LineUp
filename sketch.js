@@ -1,4 +1,4 @@
-/* LineUp annotation overlay — native Canvas 2D, event-driven. lineup-build:2026.12.18.5 */
+/* LineUp annotation overlay — native Canvas 2D, event-driven. lineup-build:2026.12.18.6 */
 'use strict';
 
 const ANNOTATION_DISPLAY_DURATION_SECONDS = 2.5;
@@ -69,18 +69,22 @@ globalThis.LineUpAnnotationWindow = Object.freeze({
     return pressure > 0 ? clamp(pressure, 0.05, 1) : DEFAULT_PRESSURE;
   }
 
+  // Keep points in source coordinates. Only the visible viewport is rasterized,
+  // so even 32× uses one stage-sized bitmap and constant-width strokes.
   function relativePoint(event, rect) {
+    const {scale, x, y} = APP.stageView;
     return {
-      x: clamp((event.clientX - rect.left) / Math.max(1, rect.width), 0, 1),
-      y: clamp((event.clientY - rect.top) / Math.max(1, rect.height), 0, 1),
+      x: x + clamp((event.clientX - rect.left) / Math.max(1, rect.width), 0, 1) / scale,
+      y: y + clamp((event.clientY - rect.top) / Math.max(1, rect.height), 0, 1) / scale,
       pressure: pressureForEvent(event),
     };
   }
 
   function pixelPoint(point) {
+    const {scale, x, y} = APP.stageView;
     return {
-      x: point.x * canvasWidth,
-      y: point.y * canvasHeight,
+      x: (point.x - x) * canvasWidth * scale,
+      y: (point.y - y) * canvasHeight * scale,
     };
   }
 
@@ -88,7 +92,7 @@ globalThis.LineUpAnnotationWindow = Object.freeze({
     return Math.hypot(
       (a.x - b.x) * canvasWidth,
       (a.y - b.y) * canvasHeight
-    );
+    ) * APP.stageView.scale;
   }
 
   function normalizedPressure(point) {
@@ -101,7 +105,7 @@ globalThis.LineUpAnnotationWindow = Object.freeze({
   }
 
   function distance(a, b) {
-    return Math.hypot(a.x - b.x, a.y - b.y);
+    return Math.hypot(a.x - b.x, a.y - b.y) * APP.stageView.scale;
   }
 
   function frameTime(time) {
@@ -280,11 +284,11 @@ globalThis.LineUpAnnotationWindow = Object.freeze({
     context.setLineDash([9, 7]);
     context.beginPath();
     if (element.type === 'guide-h') {
-      const y = element.y * canvasHeight;
+      const y = pixelPoint({x:0, y:element.y}).y;
       context.moveTo(0, y);
       context.lineTo(canvasWidth, y);
     } else {
-      const x = element.x * canvasWidth;
+      const x = pixelPoint({x:element.x, y:0}).x;
       context.moveTo(x, 0);
       context.lineTo(x, canvasHeight);
     }
@@ -353,7 +357,7 @@ globalThis.LineUpAnnotationWindow = Object.freeze({
       context.stroke();
 
       if (!preview) {
-        const degrees = smallerAngle(points[0], points[1], points[2]);
+        const degrees = smallerAngle(a, vertex, c);
         const middle = first + delta / 2;
         const labelX = vertex.x + Math.cos(middle) * (radius + 24);
         const labelY = vertex.y + Math.sin(middle) * (radius + 24);
@@ -526,12 +530,9 @@ globalThis.LineUpAnnotationWindow = Object.freeze({
   }
 
   function pointSegmentDistancePixels(point, start, end) {
-    const px = point.x * canvasWidth;
-    const py = point.y * canvasHeight;
-    const sx = start.x * canvasWidth;
-    const sy = start.y * canvasHeight;
-    const ex = end.x * canvasWidth;
-    const ey = end.y * canvasHeight;
+    const {x:px,y:py} = pixelPoint(point);
+    const {x:sx,y:sy} = pixelPoint(start);
+    const {x:ex,y:ey} = pixelPoint(end);
     const dx = ex - sx;
     const dy = ey - sy;
     if (!dx && !dy) return Math.hypot(px - sx, py - sy);
@@ -689,7 +690,7 @@ globalThis.LineUpAnnotationWindow = Object.freeze({
             start,
             {
               ...start,
-              x: Math.min(1, start.x + (1 / Math.max(1, canvasWidth))),
+              x: Math.min(1, start.x + (1 / Math.max(1, canvasWidth * APP.stageView.scale))),
             },
           ];
         }

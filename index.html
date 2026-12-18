@@ -6,12 +6,12 @@
   <meta name="theme-color" content="#141414">
   <meta name="description" content="LineUp 是給衝浪教練使用的本機優先影片分析、逐格標註與團練分類工具。">
   <!-- 每次上線部署時遞增此版本，已開啟的 LineUp 才能主動提示更新。 -->
-  <meta name="lineup-version" content="2026.12.18.5">
+  <meta name="lineup-version" content="2026.12.18.6">
   <title>LineUp｜衝浪教學影像分析</title>
-  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.12.18.5">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.12.18.5">
-  <link rel="manifest" href="manifest.webmanifest?v=2026.12.18.5">
-  <link rel="stylesheet" href="style.css?v=2026.12.18.5">
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.12.18.6">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.12.18.6">
+  <link rel="manifest" href="manifest.webmanifest?v=2026.12.18.6">
+  <link rel="stylesheet" href="style.css?v=2026.12.18.6">
 </head>
 <body>
   <section id="landing" class="landing">
@@ -291,9 +291,10 @@
           <input type="file" hidden id="proxyFile" accept="video/*,.mov,.mp4">
         </section>
         <div id="stage" class="stage" aria-describedby="stageHint">
-          <span id="stageHint" class="visually-hidden">點一下播放或暫停。按住左鍵，左右拖動即可逐格檢查。</span>
+          <span id="stageHint" class="visually-hidden">點一下播放或暫停。按住畫面，左右逐格檢查，上拖放大、下拖縮小。放大後按住 Shift 拖曳平移。</span>
           <video id="video" preload="auto" playsinline></video>
           <div id="canvasContainer"></div>
+          <button type="button" id="resetZoom" class="hidden" data-tooltip="點一下還原至 1×，按住 Shift 拖曳可移動畫面">還原</button>
 
           <div id="drawIndicator" class="draw-indicator hidden">
             <span class="status-pip status-pip-orange" aria-hidden="true"></span>
@@ -321,8 +322,8 @@
               class="tool-button tool-button-primary active tooltip-left"
               type="button"
               data-tool="scrub"
-              data-tooltip="按住左鍵左右拖動，或按 ← → 逐格檢查"
-              aria-label="逐格瀏覽模式，按住畫面向左右滑動"
+              data-tooltip="按住畫面，左右逐格、上下縮放"
+              aria-label="逐格與縮放模式"
               aria-pressed="true"
             >
               <span class="tool-code" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h20M6 8l-4 4 4 4M18 8l4 4-4 4M12 5v14"/></svg></span>
@@ -1036,16 +1037,16 @@
         <label><input type="checkbox" data-pref="rememberSpeed">沿用上一支影片的播放速度</label>
         <label><input type="checkbox" data-pref="wheel">滾輪或觸控板上下切換影片</label>
         <label><input type="checkbox" data-pref="hints">顯示操作提示</label>
-        <p>↑ ↓ 切片　← → 逐格　Shift 加速十格<br>1–8 指派　Enter 保留　X 淘汰　S 重點<br>G 找待決　I / O 循環　M 浪段　P 簡報</p>
+        <p>畫面上拖放大、下拖縮小，Shift 拖曳平移<br>↑ ↓ 切片　← → 逐格　Shift 加速十格<br>1–8 指派　Enter 保留　X 淘汰　S 重點<br>G 找待決　I / O 循環　M 浪段　P 簡報</p>
         <button class="apply">完成</button>
       </form>
     </dialog>
     <div id="tip" role="tooltip" class="hidden"></div>
   </main>
 
-  <script src="media-index.js?v=2026.12.18.5"></script>
-  <script src="finder.js?v=2026.12.18.5"></script>
-  <script src="app.js?v=2026.12.18.5"></script>
-  <script src="sketch.js?v=2026.12.18.5"></script>
+  <script src="media-index.js?v=2026.12.18.6"></script>
+  <script src="finder.js?v=2026.12.18.6"></script>
+  <script src="app.js?v=2026.12.18.6"></script>
+  <script src="sketch.js?v=2026.12.18.6"></script>
 </body>
 </html>

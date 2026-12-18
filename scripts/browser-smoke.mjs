@@ -134,9 +134,10 @@ try {
   assert.equal(await page.locator('#tip').isVisible(),false);
   await page.mouse.move(x+63,y,{steps:6});
   await verifyFrame(12);
-  await page.mouse.move(x+23,y,{steps:5});
+  await page.mouse.move(x+23,y-120,{steps:5});
   await page.mouse.up();
   await verifyFrame(4);
+  assert.equal(await page.isVisible("#resetZoom"),false);
   await page.keyboard.press('ArrowLeft');
   await verifyFrame(3);
   await page.keyboard.press('ArrowRight');
@@ -252,6 +253,17 @@ try {
   await page.waitForFunction(()=>document.querySelector('#fpsIndicator option:checked').textContent.includes('原生 · 60'));
   await page.keyboard.press('ArrowRight');
   await verifyFrame(1);
+  const bounds=await page.locator('#stage').boundingBox();
+  const anchorX=Math.round(bounds.x+bounds.width/2);
+  const anchorY=Math.round(bounds.y+bounds.height/2);
+  const zoom=async ()=>{
+    await page.mouse.move(anchorX,anchorY);
+    await page.mouse.down();
+    await page.mouse.move(anchorX,anchorY-116,{steps:4});
+    await page.mouse.up();
+  };
+  await zoom();
+  await verifyFrame(1);
   await page.click('[data-tool="line"]');
   const canvas = await page.locator('#annotationCanvas').boundingBox();
   const drawLine = async offset => {
@@ -261,6 +273,18 @@ try {
     await page.mouse.up();
   };
   await drawLine(60);
+  const inkAt=async (x,y)=>page.waitForFunction(({x,y})=>{
+    const c=document.querySelector('#annotationCanvas');
+    return c.getContext('2d').getImageData(Math.round(x)-4,Math.round(y)-4,9,9).data.some((b,i)=>i%4===3 && b);
+  },{x,y});
+  await inkAt(130,85);
+  await page.screenshot({path:'.qa/screens/zoom.png'});
+  const snapshot=page.waitForEvent('download');
+  await page.click('#btnSnapshot');
+  assert.match((await snapshot).suggestedFilename(),/\.png$/);
+  await page.click('#resetZoom');
+  await inkAt((130+anchorX-canvas.x)/2,(85+anchorY-canvas.y)/2);
+  await verifyFrame(1);
   await page.keyboard.press('Shift+ArrowRight');
   await verifyFrame(11);
   await drawLine(120);
@@ -272,9 +296,14 @@ try {
   await page.click('#btnClearFrame');
   assert.equal(await page.innerText('#annotationCount'),'0 格標註');
   await page.keyboard.press('Escape');
+  await zoom();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#resetZoom'),false);
+  await zoom();
   await page.keyboard.press('Enter');
   await waitVideo();
   assert.equal(await page.innerText('#position'),'2 / 2');
+  assert.equal(await page.isVisible('#resetZoom'),false);
   assert.deepEqual(errors,[]);
 } finally {
   await browser.close();

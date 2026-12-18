@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.5 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.6 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -72,6 +72,7 @@ window.APP = {
   _timelineSeekRAF: null,
   _timelinePendingTime: null,
   _timelineResumeAfterSeek: false,
+  stageView: {scale:1, x:0, y:0},
   _stageScrubbing: false,
   _stageScrubGesture: null,
   _stageScrubRAF: null,
@@ -1171,6 +1172,7 @@ function cancelMediaInteractionState() {
     APP._timelineWasPlaying = false;
   }
   finishStageScrub(null, true);
+  resetZoom();
   clearTimeout(APP._stageScrubBadgeTimer);
   dom.frameScrubBadge.classList.add('hidden');
 }
@@ -1501,7 +1503,49 @@ function queueStageScrubFrame(frame) {
   });
 }
 
+// Top-left crop coordinates are fractions of the original frame, independent
+// of window size. Use the same crop for the player, pen input and snapshots.
+function stageViewAt(view, scale, anchorX, anchorY, panX = 0, panY = 0) {
+  scale = clamp(scale, 1, 32);
+  const limit = 1 - 1 / scale;
+  const delta = 1 / view.scale - 1 / scale;
+  return {
+    scale,
+    x: clamp(view.x + anchorX * delta - panX / scale, 0, limit),
+    y: clamp(view.y + anchorY * delta - panY / scale, 0, limit),
+  };
+}
+
+function setStageView(view) {
+  const {scale, x, y} = view;
+  const prior = APP.stageView;
+  if (scale === prior.scale && x === prior.x && y === prior.y) return;
+  APP.stageView = view;
+  dom.video.style.transform = scale === 1 ? '' :
+    `scale(${scale}) translate(${-100 * x}%, ${-100 * y}%)`;
+  const reset = $('#resetZoom');
+  reset.classList.toggle('hidden', scale === 1);
+  if (prior.scale !== scale) reset.textContent = Number(scale.toFixed(2)) + '×  ·  還原';
+  window.requestAnnotationRender?.();
+}
+
+function resetZoom() {
+  if (APP.stageView.scale !== 1) setStageView({scale:1, x:0, y:0});
+}
+
+function moveStageView(gesture, dx, dy) {
+  const {view, width, height, anchorX, anchorY, deadzone} = gesture;
+  if (gesture.axis === 'pan') {
+    setStageView(stageViewAt(view, view.scale, 0, 0, dx / width, dy / height));
+  } else {
+    // Equal drag distances multiply or divide by the same factor.
+    const travel = Math.sign(dy) * Math.max(0, Math.abs(dy) - deadzone);
+    setStageView(stageViewAt(view, view.scale * 2 ** (-travel / 110), anchorX, anchorY));
+  }
+}
+
 function beginStageScrub(event) {
+  if (event.target === $('#resetZoom') || APP.isDrawing) return;
   if (APP.currentTool !== 'scrub' || !getActiveTab()) return;
   if (APP._stageScrubbing || APP._timelineScrubbing) return;
   if (event.isPrimary === false || (event.pointerType === 'mouse' && event.button !== 0)) return;
@@ -1513,6 +1557,7 @@ function beginStageScrub(event) {
   event.preventDefault();
   clearTimeout(APP._stageScrubBadgeTimer);
   APP._stageScrubBadgeTimer = null;
+  const rect = dom.stage.getBoundingClientRect();
   APP._stageScrubbing = true;
   APP._stageScrubGesture = {
     pointerId: event.pointerId,
@@ -1525,10 +1570,14 @@ function beginStageScrub(event) {
     deadzone: event.pointerType === 'touch' ? 10 : 6,
     pixelsPerFrame: event.pointerType === 'touch' ? 7 : 5,
     wasPlaying: !dom.video.paused,
-    activated: false,
-    rejected: false,
+    axis: null,
+    moved: false,
+    view: APP.stageView,
+    pan: event.shiftKey && APP.stageView.scale > 1,
+    width: rect.width, height: rect.height,
+    anchorX: clamp((event.clientX - rect.left) / rect.width, 0, 1),
+    anchorY: clamp((event.clientY - rect.top) / rect.height, 0, 1),
   };
-  dom.stage.classList.add('scrubbing');
   dom.frameScrubBadge.classList.add('hidden');
   try {
     dom.stage.setPointerCapture?.(event.pointerId);
@@ -1541,23 +1590,27 @@ function moveStageScrub(event) {
   const gesture = APP._stageScrubGesture;
   if (!APP._stageScrubbing || !gesture || event.pointerId !== gesture.pointerId) return;
   event.preventDefault();
-  if (gesture.rejected) return;
 
   const dx = event.clientX - gesture.startX;
   const dy = event.clientY - gesture.startY;
   const absX = Math.abs(dx);
   const absY = Math.abs(dy);
-  if (!gesture.activated) {
-    if (Math.max(absX, absY) <= gesture.deadzone) return;
-    if (absX <= absY * 1.2) {
-      gesture.rejected = true;
-      return;
-    }
-    gesture.activated = true;
-    if (gesture.wasPlaying) {
+  if (!gesture.axis) {
+    const travel = Math.max(absX, absY);
+    if (travel <= gesture.deadzone) return;
+    // Wait for a clear direction on diagonal starts, then lock until release.
+    gesture.moved = true;
+    if (!gesture.pan && travel < gesture.deadzone * 2 && travel < Math.min(absX,absY) * 1.2) return;
+    gesture.axis = gesture.pan ? 'pan' : absY > absX ? 'zoom' : 'scrub';
+    dom.stage.dataset.drag = gesture.axis;
+    if (gesture.axis === 'scrub' && gesture.wasPlaying) {
       dom.video.pause();
       applyStageScrubFrame(gesture.startFrame);
     }
+  }
+  if (gesture.axis !== 'scrub') {
+    moveStageView(gesture, dx, dy);
+    return;
   }
 
   if (absX <= gesture.deadzone) {
@@ -1583,8 +1636,8 @@ function finishStageScrub(event, cancelled = false) {
   if (!cancelled && event) moveStageScrub(event);
   const shouldTogglePlayback =
     !cancelled &&
-    !gesture.activated &&
-    !gesture.rejected &&
+    !gesture.moved &&
+    !gesture.pan &&
     gesture.pointerType === 'mouse' &&
     gesture.button === 0;
 
@@ -1598,7 +1651,7 @@ function finishStageScrub(event, cancelled = false) {
 
   APP._stageScrubbing = false;
   APP._stageScrubGesture = null;
-  dom.stage.classList.remove('scrubbing');
+  delete dom.stage.dataset.drag;
   try {
     if (dom.stage.hasPointerCapture?.(gesture.pointerId)) {
       dom.stage.releasePointerCapture(gesture.pointerId);
@@ -1607,9 +1660,10 @@ function finishStageScrub(event, cancelled = false) {
     // The browser may already have released capture.
   }
 
+  if (cancelled && (gesture.axis === 'zoom' || gesture.axis === 'pan')) setStageView(gesture.view);
   if (shouldTogglePlayback) void togglePlay();
 
-  if (cancelled || !gesture.activated) {
+  if (cancelled || gesture.axis !== 'scrub') {
     dom.frameScrubBadge.classList.add('hidden');
   } else {
     updateTimeUI(true);
@@ -1647,7 +1701,7 @@ function enforceLoop() {
     !tab?.loop.enabled
     || APP._timelineScrubbing
     || APP._timelinePendingTime !== null
-    || APP._stageScrubbing
+    || (APP._stageScrubbing && APP._stageScrubGesture?.axis === 'scrub')
   ) return;
   const { in: start, out: end } = tab.loop;
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
@@ -3874,10 +3928,10 @@ async function exportSnapshot() {
     context.imageSmoothingQuality = 'high';
     context.drawImage(
       dom.video,
-      0,
-      0,
-      sourceWidth,
-      sourceHeight,
+      APP.stageView.x * sourceWidth,
+      APP.stageView.y * sourceHeight,
+      sourceWidth / APP.stageView.scale,
+      sourceHeight / APP.stageView.scale,
       0,
       0,
       output.width,
@@ -4619,6 +4673,9 @@ dom.fpsIndicator.addEventListener('change', () => {
   dom.fpsIndicator.blur?.();
 });
 
+$('#resetZoom').addEventListener('click', () => {
+  if (!APP._stageScrubbing && !APP.isDrawing) resetZoom();
+});
 dom.stage.addEventListener('pointerdown', beginStageScrub, { passive: false });
 dom.stage.addEventListener('pointermove', moveStageScrub, { passive: false });
 dom.stage.addEventListener('pointerup', finishStageScrub, { passive: false });
@@ -4957,6 +5014,7 @@ document.addEventListener('keydown', (event) => {
     if (dom.workspace.classList.contains('presentation-mode')) setPresentationMode(false);
     else if (!$('#wavesDrawer').classList.contains('hidden')) showWaves(false);
     else if (APP.currentTool !== 'scrub') setTool('scrub');
+    else if (APP.stageView.scale > 1 && !APP._stageScrubbing) resetZoom();
     else cancelWaveDraft();
     return;
   }
@@ -5126,7 +5184,7 @@ function queueTip(event) {
     if (!APP.preferences.hints || !anchor.isConnected || APP._stageScrubbing || APP._timelineScrubbing || APP.isDrawing ||
         APP._organizeRunning || dom.organizeDialog.open || $('#options').open ||
         (onVideo && (!getActiveTab() || getActiveTab().problem || getActiveTab().loading || APP.isPlaying || APP.currentTool !== 'scrub' || dom.workspace.classList.contains('presentation-mode')))) return;
-    tip.textContent = onVideo ? '按住左鍵，左右拖動即可逐格檢查' : anchor.dataset.tooltip;
+    tip.textContent = onVideo ? (APP.stageView.scale > 1 ? '左右逐格 · 上下縮放 · Shift 拖曳平移 · Esc 還原' : '按住畫面，左右逐格檢查，上拖放大、下拖縮小') : anchor.dataset.tooltip;
     const rect = anchor.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     tip.classList.remove('hidden');
