@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.6 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.7 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -1162,16 +1162,21 @@ function saveActiveTabState(immediate = false) {
   else schedulePersist(tab);
 }
 
+// Window resizing, Spaces transitions and app switching can interrupt a
+// pointer sequence before the page sees pointerup or lostpointercapture.
+// End only the in-flight edit. Keep the clip, committed marks and zoom.
+function interruptPointerInteraction() {
+  if (APP._stageScrubbing) finishStageScrub(null, true);
+  if (APP._timelineScrubbing) endTimelineScrub(null, true);
+  if (APP.isDrawing) window.cancelAnnotationDrawing?.();
+}
+
 function cancelMediaInteractionState() {
+  interruptPointerInteraction();
   cancelFrameMonitor();
-  if (APP._timelineScrubbing) {
-    endTimelineScrub(null, true);
-  } else {
-    cancelTimelineSeekQueue();
-    APP._timelinePointerId = null;
-    APP._timelineWasPlaying = false;
-  }
-  finishStageScrub(null, true);
+  cancelTimelineSeekQueue();
+  APP._timelinePointerId = null;
+  APP._timelineWasPlaying = false;
   resetZoom();
   clearTimeout(APP._stageScrubBadgeTimer);
   dom.frameScrubBadge.classList.add('hidden');
@@ -1558,6 +1563,7 @@ function beginStageScrub(event) {
   clearTimeout(APP._stageScrubBadgeTimer);
   APP._stageScrubBadgeTimer = null;
   const rect = dom.stage.getBoundingClientRect();
+  if (!(rect.width > 0 && rect.height > 0)) return;
   APP._stageScrubbing = true;
   APP._stageScrubGesture = {
     pointerId: event.pointerId,
@@ -3974,7 +3980,7 @@ async function exportSnapshot() {
 /* Presentation and offline */
 function setPresentationMode(enabled) {
   const active = Boolean(enabled);
-  if (active && APP._stageScrubbing) finishStageScrub(null, true);
+  interruptPointerInteraction();
   dom.workspace.classList.toggle('presentation-mode', active);
   dom.btnPresentation.setAttribute('aria-pressed', String(active));
   updateStageInteraction();
@@ -4425,17 +4431,39 @@ async function setupPWA() {
   }
 }
 
+// A live window resize can deliver several notifications in one frame.
+let fitRequest = null;
+let fittedWidth = 0, fittedHeight = 0;
 function fitStage() {
   const {videoWidth:w,videoHeight:h} = dom.video;
   if (!(w && h)) return;
   const scale = Math.min(dom.stageWrapper.clientWidth/w,dom.stageWrapper.clientHeight/h);
   if (!(scale>0)) return;
-  dom.stage.style.width = (w*scale)+'px';
-  dom.stage.style.height = (h*scale)+'px';
+  const width = w*scale, height = h*scale;
+  if (width === fittedWidth && height === fittedHeight) return;
+  fittedWidth = width;
+  fittedHeight = height;
+  dom.stage.style.width = width+'px';
+  dom.stage.style.height = height+'px';
 }
-if (window.ResizeObserver) new ResizeObserver(fitStage).observe(dom.stageWrapper);
-window.addEventListener('resize',fitStage);
-onMedia('resize',fitStage);
+function scheduleStageFit() {
+  if (fitRequest !== null) return;
+  fitRequest = requestAnimationFrame(() => {
+    fitRequest = null;
+    fitStage();
+  });
+}
+function handleViewportChange() {
+  interruptPointerInteraction();
+  scheduleStageFit();
+}
+if (window.ResizeObserver) new ResizeObserver(scheduleStageFit).observe(dom.stageWrapper);
+window.addEventListener('resize', handleViewportChange);
+window.visualViewport?.addEventListener('resize', handleViewportChange);
+document.addEventListener('fullscreenchange', handleViewportChange);
+document.addEventListener('webkitfullscreenchange', handleViewportChange);
+window.addEventListener('pageshow', handleViewportChange);
+onMedia('resize', scheduleStageFit);
 /* Event wiring */
 dom.btnOpenSession.addEventListener('click', openDirectorySession);
 dom.btnOpenVideo.addEventListener('click', () => dom.videoInput.click());
@@ -4867,10 +4895,18 @@ window.addEventListener('pointercancel', (event) => {
   finishStageScrub(event, true);
   endTimelineScrub(event, true);
 });
-window.addEventListener('blur', () => {
-  finishStageScrub(null, true);
-  endTimelineScrub(null, true);
-});
+window.addEventListener('blur', interruptPointerInteraction);
+// Recovery when the OS took over the mouse without delivering a release.
+// Capture phase runs before the new target starts a fresh drag.
+function recoverMouseInteraction(event) {
+  if (event.pointerType !== 'mouse' || event.isPrimary === false) return;
+  if (event.type === 'pointerdown' ? event.button !== 0 : event.buttons !== 0) return;
+  if (event.pointerId === APP._stageScrubGesture?.pointerId) finishStageScrub(null, true);
+  if (event.pointerId === APP._timelinePointerId) endTimelineScrub(null, true);
+  if (APP._activePointerType === 'mouse') window.cancelAnnotationDrawing?.();
+}
+window.addEventListener('pointerdown', recoverMouseInteraction, true);
+window.addEventListener('pointermove', recoverMouseInteraction, {capture:true, passive:true});
 
 onMedia('loadedmetadata',onMetadata);
 function onMetadata() {
@@ -5139,11 +5175,13 @@ window.addEventListener('focus', () => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') {
+    interruptPointerInteraction();
     for (const tab of APP.tabs) {
       if (tab.id === APP.activeTabId || APP._persistTimers.has(tab.id)) void persistTab(tab);
     }
     return;
   }
+  scheduleStageFit();
   requestActiveShellVersion();
   if (navigator.onLine) checkForPWAUpdate();
 });

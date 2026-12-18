@@ -1,4 +1,4 @@
-/* LineUp annotation overlay — native Canvas 2D, event-driven. lineup-build:2026.12.18.6 */
+/* LineUp annotation overlay — native Canvas 2D, event-driven. lineup-build:2026.12.18.7 */
 'use strict';
 
 const ANNOTATION_DISPLAY_DURATION_SECONDS = 2.5;
@@ -785,7 +785,7 @@ globalThis.LineUpAnnotationWindow = Object.freeze({
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
   window.addEventListener('pointerup', onPointerUp, { passive: false });
   window.addEventListener('pointercancel', onPointerCancel, { passive: false });
-  window.addEventListener('blur', cancelActiveDrawing);
+  window.cancelAnnotationDrawing = cancelActiveDrawing;
 
   window.requestAnnotationRender = requestRender;
   window.resizeAnnotationCanvas = resizeToStage;
