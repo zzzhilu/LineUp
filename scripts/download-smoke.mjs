@@ -40,6 +40,27 @@ try {
   await page.locator('#videoInput').setInputFiles(names.map(n=>({name:n+'.mp4',mimeType:'video/mp4',buffer:bytes})));
   await page.waitForSelector('.session-item');
   await page.waitForFunction(()=>document.querySelector('#video').readyState>=2);
+  const stage=await page.locator('#stage').boundingBox();
+  const x=Math.round(stage.x+stage.width*.65),y=Math.round(stage.y+stage.height*.65);
+  const drag=async (dx,dy)=>{
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x+dx,y+dy,{steps:6});
+    await page.mouse.up();
+  };
+  const before=await page.locator('#video').evaluate(v=>[v.paused,v.currentTime]);
+  await drag(6,-116);
+  assert.match(await page.innerText('#resetZoom'),/^2×/);
+  assert.deepEqual(await page.locator('#video').evaluate(v=>[v.paused,v.currentTime]),before);
+  const zoomed=await page.locator('#video').boundingBox();
+  assert.ok(Math.abs(zoomed.width/stage.width-2)<0.01);
+  assert.ok(Math.abs((x-zoomed.x)/2-(x-stage.x))<2);
+  await page.keyboard.down('Shift');
+  await drag(33,10);
+  await page.keyboard.up('Shift');
+  assert.ok(Math.abs((await page.locator('#video').boundingBox()).x-zoomed.x-33)<2);
+  await drag(0,143);
+  assert.equal(await page.isVisible('#resetZoom'),false);
   await page.click('.roster-button[data-student-index="1"]');
   await page.click('.roster-button[data-student-index="2"]');
   await page.click('#deliver');
