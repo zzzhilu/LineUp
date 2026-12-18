@@ -18,6 +18,7 @@ try {
   });
   page.setDefaultTimeout(15000);
   await page.goto('http://127.0.0.1:8080/');
+  assert.equal(await page.isVisible('#helperHint'),useWebKit);
   assert.match(await page.innerText('#browserAdvice'),/無法自動建立/);
   await page.click('#downloadGuide summary');
   assert.match(await page.innerText('#landingGuide'),/專用資料夾/);
@@ -29,6 +30,13 @@ try {
   await page.click('.roster-button[data-student-index="2"]');
   await page.click('#deliver');
   assert.equal(await page.isEnabled('#btnStartOrganize'),false);
+  assert.equal(await page.isVisible('#exportFinder'),useWebKit);
+  if (useWebKit) {
+    // Loose files must not export an unusable manifest or start video downloads.
+    await page.click('#exportFinder');
+    assert.match(await page.innerText('#finderStatus'),/開啟資料夾/);
+    assert.equal(downloads.length,0);
+  }
   await page.check('#confirmDownloads');
   await page.selectOption('#recipient','0');
   assert.equal(await page.isChecked('#confirmDownloads'),false);

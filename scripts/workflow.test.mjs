@@ -275,3 +275,22 @@ test('delivery mode uses capabilities first and keeps mobile CSV fallback',()=>{
   c.isSecureContext=true;c.showDirectoryPicker=()=>{};
   assert.equal(c.downloadMode(),'direct');
 });
+
+test('Finder delivery is limited to Mac Safari, including when directory access is unavailable',()=>{
+  const {ctx:c}=setup();
+  const mac='Macintosh AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15';
+  c.navigator.userAgent=mac;
+  assert.equal(c.supportsFinderExport(),true);
+  c.navigator.platform='MacIntel';
+  c.navigator.maxTouchPoints=5;
+  assert.equal(c.supportsFinderExport(),false);
+  c.navigator.maxTouchPoints=0;
+  c.navigator.userAgent='iPhone Version/18.0 Mobile Safari/604.1';
+  assert.equal(c.isSafari(),true);
+  assert.equal(c.supportsFinderExport(),false);
+  for (const ua of ['Macintosh Chrome/135.0 Safari/537.36','Macintosh Chrome/135.0 Safari/537.36 Edg/135.0','Macintosh Firefox/125.0','iPhone CriOS/135.0 Mobile Safari/604.1','Android Version/4.0 Chrome/128.0 Safari/537.36']) {
+    c.navigator.userAgent=ua;
+    assert.equal(c.isSafari(),false,ua);
+    assert.equal(c.supportsFinderExport(),false,ua);
+  }
+});
