@@ -13,7 +13,7 @@
 
 LineUp 採用 [MIT License](LICENSE)，可免費使用、修改、再散布及商用。散布副本或實質部分時，請保留版權及授權聲明。
 
-Mac 教練可選用 [LineUp Helper 測試版](helper/README.md)，將整場分類同步為 Finder 標籤。請先以影片副本驗收。
+僅 Mac 版 Safari 顯示 [LineUp Helper 早期測試版](helper/README.md) 的下載與標籤匯出按鈕。尚未經 Apple 公證，請先閱讀首次開啟說明並用影片副本測試。
 
 ## 一堂課的操作
 

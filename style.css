@@ -1,4 +1,4 @@
-/* LineUp — surf coach instrument panel. lineup-build:2026.12.18.4 */
+/* LineUp — surf coach instrument panel. lineup-build:2026.12.18.5 */
 :root {
   color-scheme: dark;
   --bg: #0b1014;
@@ -1626,11 +1626,40 @@ select { padding:6px; border:1px solid var(--line-strong);background:var(--panel
 #downloadRetries button { overflow-wrap:anywhere;text-align:left; }
 #deliveryPanel { display:flow-root; }
 #helperHint {
-  display:flex;justify-content:center;align-items:baseline;gap:7px;
-  margin:0;color:var(--muted);font-size:13px;line-height:1.65;text-wrap:pretty;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  color:var(--muted);font-size:13px;line-height:1.6;padding:2px 4px;
 }
-#helperHint svg { align-self:flex-start;margin-top:3px;color:var(--green); }
-#helperHint strong { font-weight:500;color:var(--text); }
+#helperHint strong { color:var(--text);font-size:14px;margin-right:6px; }
+#helperHint span { font-size:12px; }
+#helperHint p { margin:3px 0 0;text-wrap:pretty; }
+#getHelper {
+  display:inline-flex;align-items:center;gap:6px;flex-shrink:0;
+  min-height:36px;padding:6px 12px;border:1px solid #65dec35c;color:var(--green);
+}
+#getHelper:hover { background:var(--green-soft); }
+#helperHow { color:var(--green);padding:6px 0;font-size:12px; }
+#helperDialog {
+  width:min(490px,94vw);max-height:90dvh;overflow:auto;
+  padding:20px 24px;background:var(--panel);color:var(--muted);
+  border:1px solid var(--line-strong);border-radius:16px;font-size:14px;line-height:1.65;
+}
+#helperDialog::backdrop { background:#02080bd9; }
+#helperDialog header,#helperDialog footer { display:flex;align-items:center;justify-content:space-between;gap:8px; }
+#helperDialog header button { font-size:22px;width:34px;height:34px; }
+#helperDialog h2 { margin:0;font-size:21px;color:var(--text); }
+#helperDialog h3 { margin:16px 0 6px;color:var(--text);font-size:15px; }
+#helperDialog p { margin:8px 0; }
+#helperDialog #helperWarning { color:var(--orange);font-weight:600;margin-top:0; }
+#helperDialog ol { padding-left:20px;margin:0; }
+#helperDialog li { margin-bottom:8px;padding-left:3px; }
+#helperDialog li::marker { color:var(--green); }
+#helperDialog strong { color:var(--text); }
+#helperDialog .helper-stop { padding:9px 12px;background:var(--panel-raised);border-radius:8px;color:var(--text);font-size:13px; }
+#helperDialog footer { margin-top:18px;flex-wrap:wrap; }
+#helperDialog a { color:var(--muted);font-size:13px;text-underline-offset:3px; }
+#helperDialog #helperDownload { background:var(--green);color:var(--bg);text-decoration:none;font-weight:700;padding:9px 14px;border-radius:8px; }
+#helperDownload:hover { filter:brightness(1.1); }
+@media(max-width:620px) { #helperHint { align-items:flex-start;flex-direction:column;gap:7px; } }
 #finderExport {
   display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
   padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line);

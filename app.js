@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.4 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.5 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -2571,7 +2571,7 @@ function supportsFinderExport() {
 function showBrowserAdvice() {
   const mode = downloadMode();
   const safari = isSafari();
-  $('#helperHint').classList.toggle('hidden', !safari);
+  $('#helperHint').classList.toggle('hidden', !supportsFinderExport());
   const advice = $('#browserAdvice');
   const text = $('#safariLimit');
   const help = $('#downloadGuide');
@@ -2582,10 +2582,17 @@ function showBrowserAdvice() {
     text.textContent = '可指定輸出位置，依學員建立資料夾並複製影片。建議使用電腦版 Chrome 或 Edge。';
     return;
   }
-  advice.textContent = (safari ? 'Safari' : '此瀏覽器') + ' 無法自動建立學員資料夾';
-  text.textContent = mode === 'local'
-    ? '交付時，每份影片都會存到瀏覽器的下載位置。請先設定專用資料夾，或改用電腦版 Chrome 或 Edge。'
-    : '可檢討與分類，交付僅能匯出 CSV 清單。要整理影片請用電腦版 Chrome 或 Edge。';
+  if (safari) {
+    advice.textContent = '建議使用電腦版 Chrome 或 Edge';
+    text.textContent = mode === 'local'
+      ? 'Chrome 和 Edge 可依學員自動建立資料夾。Safari 會將影片存到同一個下載位置，交付前請先設定專用資料夾。'
+      : 'Safari 在此裝置僅能匯出 CSV 清單。要自動建立學員資料夾，請改用電腦版 Chrome 或 Edge。';
+  } else {
+    advice.textContent = '此瀏覽器無法自動建立學員資料夾';
+    text.textContent = mode === 'local'
+      ? '交付時，每份影片都會存到瀏覽器的下載位置。請先設定專用資料夾，或改用電腦版 Chrome 或 Edge。'
+      : '可檢討與分類，交付僅能匯出 CSV 清單。要整理影片請用電腦版 Chrome 或 Edge。';
+  }
   const guide = safari
     ? 'Safari → 設定 → 一般 → 檔案下載位置 → 其他，選擇這堂課的專用資料夾。若有提示，請允許此網站下載。'
     : '請在瀏覽器的下載設定選擇這堂課的專用資料夾，並允許此網站下載多個檔案。';
@@ -3395,7 +3402,7 @@ function setOrganizationProgress(current, total, title, detail = '') {
 
 function setOrganizationControlsDisabled(disabled) {
   [
-    $('#recipient'), $('#confirmDownloads'), $('#listOnly'), $('#exportFinder'),
+    $('#recipient'), $('#confirmDownloads'), $('#listOnly'), $('#exportFinder'), $('#helperHow'),
     dom.organizeModeFolder,
     dom.organizeModeRename,
     dom.organizeActionCopy,
@@ -4525,6 +4532,12 @@ document.addEventListener('pointerdown', (event) => {
 window.addEventListener('resize', positionVolumePopover);
 dom.btnSnapshot.addEventListener('click', exportSnapshot);
 dom.btnExport.addEventListener('click', exportJSON);
+for (const id of ['#getHelper', '#helperHow']) {
+  $(id).addEventListener('click', () => {
+    if (supportsFinderExport()) $('#helperDialog').showModal();
+  });
+}
+
 $('#exportFinder').addEventListener('click', () => {
   if (!APP.delivery || !dom.organizeDialog.open || !supportsFinderExport()) return;
   const status = $('#finderStatus');

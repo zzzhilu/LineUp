@@ -2,6 +2,14 @@ name: Finder Helper
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - 'helper/Mac/**'
+      - 'helper/*.plist'
+      - 'helper/build.sh'
+      - 'icon-512.png'
+      - '.github/workflows/helper.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +37,7 @@ jobs:
           shasum -a 256 *.zip | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: LineUp-Helper-0.1.0-macOS
+          name: LineUp-Helper-macOS
           path: |
             .qa/helper/*.zip
             .qa/helper/README.md
@@ -37,3 +45,52 @@ jobs:
             .qa/helper/SHA256SUMS
           retention-days: 30
           if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.repository == 'zzzhilu/LineUp' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: lineup-helper-early
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LineUp-Helper-macOS
+      - name: Verify and prepare the Helper-only ZIP
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          mv LineUp-Helper-*.zip LineUp-Helper.zip
+          unzip -tq LineUp-Helper.zip
+          unzip -Z1 LineUp-Helper.zip | grep -Fx 'LineUp Helper.app/Contents/MacOS/LineUpHelper'
+          sha256sum LineUp-Helper.zip > LineUp-Helper.sha256
+          cat > notes.md <<'NOTES'
+          **僅供 Mac 版 Safari 使用的早期測試版，尚未經 Apple 公證。** 支援 macOS 13 以上的 Intel 和 Apple Silicon Mac。一般影片交付建議使用電腦版 Chrome 或 Edge，可依學員自動建立資料夾。
+
+          1. 下載 LineUp-Helper.zip，解壓縮後放入「應用程式」並嘗試開啟。
+          2. 若 Apple 無法驗證開發者或檢查惡意軟體，先按「完成」。僅在確認來源可信、檔案未遭修改後，前往「系統設定 → 隱私權與安全性 → 安全性」，找到 LineUp Helper，按「強制打開」並確認。若顯示已損壞或會損害電腦，請停止開啟。
+          3. 先用影片副本測試。只有在 Mac 版 Safari 開啟 [LineUp](https://lineup.zhidea.app/) 才會顯示下載與 .lineup 匯出按鈕。開啟資料夾後選「交付學員 → 匯出 .lineup」，用 Helper 開啟標籤檔。內含全班姓名與分類，請勿轉傳。
+
+          [操作說明](https://github.com/zzzhilu/LineUp/tree/main/helper) · [Apple 支援](https://support.apple.com/zh-tw/102445)
+          NOTES
+          printf '\n本次建置的原始碼 [%s](https://github.com/%s/tree/%s)\n\nSHA-256 `%s`\n' "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$(cut -d' ' -f1 LineUp-Helper.sha256)" >> notes.md
+      - name: Publish rolling early-test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          title="LineUp Helper · Mac Safari 早期測試版（未公證）"
+          if gh release view helper-early >/dev/null 2>&1; then
+            gh release upload helper-early LineUp-Helper.zip LineUp-Helper.sha256 --clobber
+            gh release edit helper-early --prerelease --title "$title" --notes-file notes.md
+          else
+            gh release create helper-early LineUp-Helper.zip LineUp-Helper.sha256 --target "$GITHUB_SHA" --prerelease --title "$title" --notes-file notes.md
+          fi
+      - name: Verify anonymous public download against the tested ZIP
+        run: |
+          curl --fail --silent --show-error --location --retry 4 --retry-all-errors --max-time 45 \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/helper-early/LineUp-Helper.zip?build=$GITHUB_SHA" -o public.zip
+          cmp LineUp-Helper.zip public.zip

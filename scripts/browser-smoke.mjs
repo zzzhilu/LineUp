@@ -215,12 +215,16 @@ try {
   await mac.goto('http://127.0.0.1:8080/');
   assert.ok(await mac.isVisible('#helperHint'));
   await mac.screenshot({path:'.qa/screens/safari-home.png'});
+  await mac.click('#getHelper');
+  assert.ok(await mac.isVisible('#helperDownload'));
+  await mac.screenshot({path:'.qa/screens/helper-dialog.png'});
+  await mac.click('#helperDialog header button');
   await mac.locator('#folderInput').setInputFiles('.qa/lesson');
   await mac.waitForSelector('.session-item');
   await mac.waitForFunction(()=>document.querySelector('#video').readyState>=2);
   await mac.click('.roster-button[data-student-index="3"]');
   await mac.click('#deliver');
-  assert.match(await mac.innerText('#exportFinder'),/測試中/);
+  assert.match(await mac.innerText('#exportFinder'),/早期測試/);
   assert.match(await mac.innerText('#finderHelp'),/全班/);
   assert.equal(await mac.isEnabled('#btnStartOrganize'),false);
   await mac.screenshot({path:'.qa/screens/safari-delivery.png'});

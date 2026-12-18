@@ -1,4 +1,4 @@
-// lineup-build:2026.12.18.4
+// lineup-build:2026.12.18.5
 // Classic script keeps the extracted web preview compatible with file://.
 'use strict';
 globalThis.lineUpFinderManifest = function finderManifest(backup) {
