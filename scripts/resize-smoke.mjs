@@ -54,6 +54,9 @@ export async function checkResize(browser,bytes) {
     console.log('Normal viewport resize and bidirectional scrubbing passed');
     await start('#stage',0,-116);
     await page.mouse.up();
+    for (const width of [1080,1160,1260,1440]) {
+      await page.setViewportSize({width,height:760});
+    }
     await resize(1512,982);
     await page.waitForFunction(()=>Math.abs(APP.stageView.scale-2)<0.02);
     await scan(1);
@@ -64,6 +67,14 @@ export async function checkResize(browser,bytes) {
     assert.ok(await idle(),'stage capture remained active after resize');
     await page.mouse.up();
     await scan(1);
+    for (const type of ['fullscreenchange','webkitfullscreenchange']) {
+      await start('#stage',0,-80);
+      assert.ok(await page.evaluate(()=>APP.stageView.scale>2.1));
+      await page.evaluate(name=>document.dispatchEvent(new Event(name)),type);
+      assert.ok(await idle(),'zoom gesture still active after '+type);
+      assert.ok(await page.evaluate(()=>Math.abs(APP.stageView.scale-2)<0.02));
+      await page.mouse.up();
+    }
     await start('#timeline',45,0);
     await resize(1366,820);
     assert.ok(await idle(),'timeline capture remained active after resize');
