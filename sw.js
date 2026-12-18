@@ -1,5 +1,5 @@
 /* LineUp application shell — local-first, atomic version updates. */
-const BUILD_VERSION = '2026.12.18.7';
+const BUILD_VERSION = '2026.12.18.8';
 const SCOPE_URL = new URL(self.registration.scope);
 // Cache Storage is shared by every service-worker scope on the origin. Keep the
 // complete path encoded, and length-prefix it so one scope can never be the
@@ -436,6 +436,8 @@ self.addEventListener('message', event => {
   if (type === 'HOLD_REVIEW' && Array.isArray(sources)) {
     const expiry = setTimeout(() => pendingReviews.delete(token), 60000);
     pendingReviews.set(token, { sources, expiry });
+    // An automatic reload waits for confirmation that this worker has all files.
+    event.ports?.[0]?.postMessage({ token, count: sources.length });
   } else if (type === 'TAKE_REVIEW') {
     const review = pendingReviews.get(token);
     if (review) {

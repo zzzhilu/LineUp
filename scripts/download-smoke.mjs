@@ -1,4 +1,5 @@
 // Disposable browser profiles and synthetic local video only.
+import {checkFullscreen} from './fullscreen-smoke.mjs';
 import {checkResize} from './resize-smoke.mjs';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
@@ -9,6 +10,7 @@ const useWebKit=process.argv.includes('--webkit');
 const browser=useWebKit ? await webkit.launch() : await chromium.launch({channel:'chrome'});
 try {
   await checkResize(browser,bytes);
+  await checkFullscreen(browser);
   const page=await browser.newPage({acceptDownloads:true,viewport:{width:1024,height:680}});
   if (!useWebKit) await page.addInitScript(()=>Object.defineProperty(window,'showDirectoryPicker',{value:undefined}));
   const errors=[],downloads=[],external=[];
