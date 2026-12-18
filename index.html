@@ -6,12 +6,12 @@
   <meta name="theme-color" content="#141414">
   <meta name="description" content="LineUp 是給衝浪教練使用的本機優先影片分析、逐格標註與團練分類工具。">
   <!-- 每次上線部署時遞增此版本，已開啟的 LineUp 才能主動提示更新。 -->
-  <meta name="lineup-version" content="2026.12.18.4">
+  <meta name="lineup-version" content="2026.12.18.5">
   <title>LineUp｜衝浪教學影像分析</title>
-  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.12.18.4">
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.12.18.4">
-  <link rel="manifest" href="manifest.webmanifest?v=2026.12.18.4">
-  <link rel="stylesheet" href="style.css?v=2026.12.18.4">
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=2026.12.18.5">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2026.12.18.5">
+  <link rel="manifest" href="manifest.webmanifest?v=2026.12.18.5">
+  <link rel="stylesheet" href="style.css?v=2026.12.18.5">
 </head>
 <body>
   <section id="landing" class="landing">
@@ -128,12 +128,40 @@
           aria-label="選擇一支或多支影片"
         >
       </div>
-      <p id="helperHint" class="hidden">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h9l9 9a2 2 0 0 1 0 3l-6 6a2 2 0 0 1-3 0l-9-9z"/><circle cx="8" cy="8" r="1.4"/></svg>
-        <span>可向開發者索取 <strong>LineUp Helper 測試版</strong>，用 macOS 的 Finder 標籤分類原片，無須複製影片。</span>
-      </p>
+      <aside id="helperHint" class="hidden" aria-label="選用 LineUp Helper">
+        <div>
+          <strong>LineUp Helper</strong> <span>早期測試 · 尚未經 Apple 公證</span>
+          <p>用 Finder 標籤分類原片，無須複製影片。僅 Mac 版 Safari 顯示下載與 .lineup 匯出按鈕。</p>
+        </div>
+        <button type="button" id="getHelper" aria-haspopup="dialog" aria-controls="helperDialog">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+          下載 Helper
+        </button>
+      </aside>
     </div>
   </section>
+
+  <dialog id="helperDialog" aria-labelledby="helperTitle" aria-describedby="helperWarning">
+    <form method="dialog">
+      <header>
+        <h2 id="helperTitle">LineUp Helper</h2>
+        <button type="submit" aria-label="關閉下載說明" autofocus>×</button>
+      </header>
+      <p id="helperWarning">早期測試 · 尚未經 Apple 公證</p>
+      <p>適用於 macOS 13 以上。只有用 Mac 版 Safari 開啟 LineUp，才會看到下載與 .lineup 匯出按鈕。</p>
+      <h3>首次開啟</h3>
+      <ol>
+        <li>解壓縮後，將 LineUp Helper 移到「應用程式」，點兩下開啟。</li>
+        <li>若 Apple 無法驗證開發者或檢查惡意軟體，請先按「完成」。確認來源可信且檔案未遭修改後，再前往下方設定。</li>
+        <li><strong>系統設定 → 隱私權與安全性 → 安全性</strong><br>找到 LineUp Helper，按「強制打開」並依提示確認。只允許這個 App。</li>
+      </ol>
+      <p class="helper-stop">若提示「已損壞」或「會損害電腦」，請停止開啟。首次測試請使用影片副本。</p>
+      <footer>
+        <a href="https://github.com/zzzhilu/LineUp/releases/tag/helper-early" target="_blank" rel="noopener noreferrer">版本與檔案校驗</a>
+        <a id="helperDownload" href="https://github.com/zzzhilu/LineUp/releases/download/helper-early/LineUp-Helper.zip" rel="noreferrer">下載早期測試版 · ZIP</a>
+      </footer>
+    </form>
+  </dialog>
 
   <dialog id="resumeDialog" aria-labelledby="resumeHeading">
     <h2 id="resumeHeading">接續上次檢討</h2>
@@ -795,9 +823,10 @@
             <div id="finderExport" class="hidden">
               <button id="exportFinder" type="button" aria-describedby="finderHelp">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h9l9 9a2 2 0 0 1 0 3l-6 6a2 2 0 0 1-3 0l-9-9z"/><circle cx="8" cy="8" r="1.4"/></svg>
-                匯出 .lineup <span>測試中</span>
+                匯出 .lineup <span>早期測試</span>
               </button>
-              <small id="finderHelp">供 LineUp Helper 使用，含全班姓名與分類，請勿轉傳。</small>
+              <small id="finderHelp">僅 Mac 版 Safari 顯示。含全班姓名與分類，請勿轉傳。</small>
+              <button id="helperHow" type="button" aria-haspopup="dialog" aria-controls="helperDialog">Helper 首次開啟說明</button>
               <small id="finderStatus" role="status"></small>
             </div>
             <label>交付對象 <select id="recipient"></select></label>
@@ -1014,9 +1043,9 @@
     <div id="tip" role="tooltip" class="hidden"></div>
   </main>
 
-  <script src="media-index.js?v=2026.12.18.4"></script>
-  <script src="finder.js?v=2026.12.18.4"></script>
-  <script src="app.js?v=2026.12.18.4"></script>
-  <script src="sketch.js?v=2026.12.18.4"></script>
+  <script src="media-index.js?v=2026.12.18.5"></script>
+  <script src="finder.js?v=2026.12.18.5"></script>
+  <script src="app.js?v=2026.12.18.5"></script>
+  <script src="sketch.js?v=2026.12.18.5"></script>
 </body>
 </html>

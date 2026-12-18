@@ -21,4 +21,5 @@ lipo -create "$out/arm64" "$out/x86_64" -output "$app/Contents/MacOS/LineUpHelpe
 lipo "$app/Contents/MacOS/LineUpHelper" -verify_arch arm64 x86_64
 codesign --force --sign - --entitlements helper/Entitlements.plist "$app"
 codesign --verify --strict --verbose "$app"
-ditto -c -k --keepParent "$app" "$out/LineUp-Helper-0.1.0.zip"
+version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+ditto -c -k --keepParent "$app" "$out/LineUp-Helper-$version.zip"

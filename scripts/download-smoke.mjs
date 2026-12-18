@@ -19,7 +19,21 @@ try {
   page.setDefaultTimeout(15000);
   await page.goto('http://127.0.0.1:8080/');
   assert.equal(await page.isVisible('#helperHint'),useWebKit);
-  assert.match(await page.innerText('#browserAdvice'),/無法自動建立/);
+  assert.match(await page.innerText('#browserAdvice'),useWebKit ? /建議.*Chrome.*Edge/ : /無法自動建立/);
+  assert.equal(await page.isVisible('#getHelper'),useWebKit);
+  if (useWebKit) {
+    assert.match(await page.innerText('#helperHint'),/僅 Mac 版 Safari/);
+    await page.click('#getHelper');
+    const dialog=await page.innerText('#helperDialog');
+    for (const phrase of ['早期測試','尚未經 Apple 公證','系統設定 → 隱私權與安全性','強制打開','停止開啟']) {
+      assert.ok(dialog.includes(phrase),phrase);
+    }
+    assert.equal(await page.getAttribute('#helperDownload','href'),
+      'https://github.com/zzzhilu/LineUp/releases/download/helper-early/LineUp-Helper.zip');
+    assert.equal(downloads.length,0);
+    await page.click('#helperDialog header button');
+    assert.equal(await page.isVisible('#helperDialog'),false);
+  }
   await page.click('#downloadGuide summary');
   assert.match(await page.innerText('#landingGuide'),/專用資料夾/);
   const names=['A',...Array.from({length:59},(_,i)=>'B'+String(i+1).padStart(2,'0'))];
@@ -32,6 +46,11 @@ try {
   assert.equal(await page.isEnabled('#btnStartOrganize'),false);
   assert.equal(await page.isVisible('#exportFinder'),useWebKit);
   if (useWebKit) {
+    await page.click('#helperHow');
+    assert.ok(await page.isVisible('#helperDialog'));
+    await page.keyboard.press('Escape');
+    await page.locator('#helperDialog').waitFor({state:'hidden'});
+    assert.ok(await page.isVisible('#organizeDialog'));
     // Loose files must not export an unusable manifest or start video downloads.
     await page.click('#exportFinder');
     assert.match(await page.innerText('#finderStatus'),/開啟資料夾/);
