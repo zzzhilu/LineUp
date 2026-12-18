@@ -327,3 +327,38 @@ test('vertical drags lock out seeks, preserve playback and reset on clip change'
   await c.activateTab(a.tabs[1].id);
   assert.equal(a.stageView.scale,1);
 });
+
+test('native Mac window detection excludes ordinary and maximized windows',()=>{
+  const {ctx:c}=setup();
+  const screen={width:1512,height:982,availHeight:900};
+  const full=(outerWidth,outerHeight)=>c.macWindowIsFull({outerWidth,outerHeight,screen});
+  assert.equal(full(1512,982),true);
+  assert.equal(full(1512,950),true);
+  assert.equal(full(1512,900),false);
+  assert.equal(full(820,982),false);
+  assert.equal(full(0,0),null);
+});
+test('Mac Safari scrubs with no animation callbacks and coalesces pending seeks',async()=>{
+  const {ctx:c,a,load,get}=setup();
+  c.navigator.userAgent='Macintosh AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15';
+  await load(2);
+  get('#stage').getBoundingClientRect=()=>({left:0,top:0,width:800,height:450});
+  const event={pointerId:1,pointerType:'mouse',button:0,clientX:400,clientY:220,preventDefault(){}};
+  c.beginStageScrub(event);
+  c.moveStageScrub({...event,clientX:450});
+  let tick;
+  const schedule=c.setTimeout;
+  c.setTimeout=(fn,ms)=>{if(ms===100) tick=fn;return schedule(fn,ms);};
+  assert.ok(a.video.currentTime>0.28);
+  a.video.seeking=true;
+  c.moveStageScrub({...event,clientX:480});
+  c.moveStageScrub({...event,clientX:505});
+  tick();
+  assert.ok(a.video.currentTime>0.6);
+  c.finishStageScrub({...event,clientX:520});
+  assert.equal(a._stageScrubPendingFrame,null);
+  assert.ok(a.video.currentTime>0.72);
+  await c.activateTab(a.tabs[1].id);
+  tick();
+  assert.equal(a.video.currentTime,0);
+});

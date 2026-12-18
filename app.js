@@ -1,4 +1,4 @@
-/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.7 */
+/* LineUp — local-first surf coaching video workflow. lineup-build:2026.12.18.8 */
 'use strict';
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
@@ -1496,7 +1496,32 @@ function applyStageScrubFrame(frame) {
   if (getActiveTab() && Number.isFinite(frame)) seekFrame(frame);
 }
 
+function flushDirectScrub(gesture) {
+  clearTimeout(gesture.seekTimer);
+  gesture.seekTimer = null;
+  const frame = APP._stageScrubPendingFrame;
+  APP._stageScrubPendingFrame = null;
+  if (frame !== gesture.lastSeek || frameNumberAt(dom.video.currentTime) !== frame) {
+    gesture.lastSeek = frame;
+    applyStageScrubFrame(frame);
+  }
+}
+
 function queueStageScrubFrame(frame) {
+  // Safari can stop delivering animation frames or delay seeked across Spaces.
+  // Issue the first seek immediately, then coalesce while the decoder is busy.
+  const gesture = APP._stageScrubGesture;
+  if (gesture?.directSeek) {
+    APP._stageScrubPendingFrame = frame;
+    if (dom.video.seeking && gesture.seekTimer == null) {
+      gesture.seekTimer = setTimeout(() => {
+        if (gesture !== APP._stageScrubGesture) return;
+        gesture.seekTimer = null;
+        if (APP._stageScrubPendingFrame !== null) flushDirectScrub(gesture);
+      }, 100);
+    } else if (!dom.video.seeking) flushDirectScrub(gesture);
+    return;
+  }
   APP._stageScrubPendingFrame = frame;
   if (APP._stageScrubRAF !== null) return;
   APP._stageScrubRAF = requestAnimationFrame(() => {
@@ -1571,6 +1596,7 @@ function beginStageScrub(event) {
     button: event.button,
     startX: event.clientX,
     startY: event.clientY,
+    directSeek: isMacSafari(),
     startFrame: frameNumberAt(scrubStartTime),
     maxFrame: frameNumberAt(duration),
     deadzone: event.pointerType === 'touch' ? 10 : 6,
@@ -1647,13 +1673,15 @@ function finishStageScrub(event, cancelled = false) {
     gesture.pointerType === 'mouse' &&
     gesture.button === 0;
 
+  clearTimeout(gesture.seekTimer);
   if (APP._stageScrubRAF !== null) {
     cancelAnimationFrame(APP._stageScrubRAF);
     APP._stageScrubRAF = null;
   }
   const pending = APP._stageScrubPendingFrame;
   APP._stageScrubPendingFrame = null;
-  if (!cancelled && Number.isFinite(pending)) applyStageScrubFrame(pending);
+  if (!cancelled && Number.isFinite(pending) &&
+      (pending !== gesture.lastSeek || frameNumberAt(dom.video.currentTime) !== pending)) applyStageScrubFrame(pending);
 
   APP._stageScrubbing = false;
   APP._stageScrubGesture = null;
@@ -2625,6 +2653,10 @@ function isSafari() {
 }
 
 function supportsFinderExport() {
+  return isMacSafari();
+}
+
+function isMacSafari() {
   return isSafari() && /Macintosh/.test(navigator.userAgent) && !isIOSLike();
 }
 
@@ -3978,6 +4010,35 @@ async function exportSnapshot() {
 }
 
 /* Presentation and offline */
+const reviewFullscreen = $('#reviewFullscreen');
+function webFullscreen() {
+  return document.fullscreenElement || document.webkitFullscreenElement;
+}
+async function toggleWebFullscreen() {
+  const root = document.documentElement;
+  try {
+    if (webFullscreen()) {
+      await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    } else if (root.requestFullscreen) {
+      await root.requestFullscreen({navigationUI:'hide'});
+    } else {
+      await root.webkitRequestFullscreen();
+    }
+  } catch {
+    showToast('瀏覽器未允許全螢幕，可改用視窗的全螢幕功能。');
+  }
+}
+function syncWebFullscreen() {
+  const full = Boolean(webFullscreen());
+  reviewFullscreen.setAttribute('aria-pressed',String(full));
+  reviewFullscreen.setAttribute('aria-label', full ? '退出全螢幕檢討' : '全螢幕檢討');
+  reviewFullscreen.dataset.tooltip = full ? '退出全螢幕（F 或 Esc）' : '全螢幕檢討，保留工具與清單（F）';
+  if (!full && dom.workspace.classList.contains('presentation-mode')) setPresentationMode(false);
+}
+reviewFullscreen.addEventListener('click',toggleWebFullscreen);
+document.addEventListener('fullscreenchange',syncWebFullscreen);
+document.addEventListener('webkitfullscreenchange',syncWebFullscreen);
+let presentationOwnsFullscreen = false;
 function setPresentationMode(enabled) {
   const active = Boolean(enabled);
   interruptPointerInteraction();
@@ -3986,11 +4047,13 @@ function setPresentationMode(enabled) {
   updateStageInteraction();
   if (active) {
     armPresentationIdle();
-    document.documentElement.requestFullscreen?.().catch(() => {});
+    presentationOwnsFullscreen = !webFullscreen();
+    if (presentationOwnsFullscreen) void toggleWebFullscreen();
   } else {
     clearTimeout(APP._presentationTimer);
     dom.workspace.classList.remove('cursor-hidden');
-    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    if (presentationOwnsFullscreen && webFullscreen()) void toggleWebFullscreen();
+    presentationOwnsFullscreen = false;
     followActive();
   }
   requestAnimationFrame(() => window.resizeAnnotationCanvas?.());
@@ -4644,11 +4707,6 @@ dom.importInput.addEventListener('change', (event) => {
 dom.btnPresentation.addEventListener('click', () => {
   setPresentationMode(!dom.workspace.classList.contains('presentation-mode'));
 });
-document.addEventListener('fullscreenchange', () => {
-  if (!document.fullscreenElement && dom.workspace.classList.contains('presentation-mode')) {
-    setPresentationMode(false);
-  }
-});
 dom.btnOffline.addEventListener('click', enableOffline);
 
 dom.toolRail.addEventListener('click', (event) => {
@@ -5112,6 +5170,9 @@ document.addEventListener('keydown', (event) => {
     case 'KeyM':
       if (toggleCommand) toggleWaveMarker();
       break;
+    case 'KeyF':
+      if (toggleCommand && !dom.workspace.classList.contains('presentation-mode')) void toggleWebFullscreen();
+      break;
     case 'KeyP':
       if (toggleCommand) setPresentationMode(!dom.workspace.classList.contains('presentation-mode'));
       break;
@@ -5196,7 +5257,7 @@ window.addEventListener('beforeunload', (event) => {
 });
 window.addEventListener('pagehide', event => {
   if (event.persisted) return;
-  checkpointReview();
+  if (!reloadingForWindow) checkpointReview();
   clearInterval(APP._pwaCheckTimer);
   clearTimeout(APP._wheelNavigationResetTimer);
   cancelMediaInteractionState();
@@ -5269,25 +5330,121 @@ function forgetResume() {
   try { sessionStorage.removeItem(resumeKey); } catch { /* Storage can be disabled. */ }
 }
 
-function checkpointReview() {
+// macOS window fullscreen is distinct from the web Fullscreen API. Safari
+// can report display-mode: browser in both Spaces. Observe settled geometry.
+function macWindowIsFull(win) {
+  const {outerWidth:w,outerHeight:h,screen} = win;
+  if (!screen?.width || !screen.height || !w || !h) return null;
+  if (Math.abs(screen.width-w)>2) return false;
+  if (Math.abs(screen.height-h)<=2) return true;
+  // On notched displays the top safe area may stay outside the window.
+  return h>screen.availHeight+2 && screen.height-h<=48 && h<screen.height;
+}
+
+let reloadingForWindow = false;
+function canReloadReview() {
+  const active = getActiveTab();
+  return active && !active.loading && !active.problem && !returningHome &&
+    !APP._reloadOnControllerChange && !APP._snapshotPending && !APP._organizationPickerOpen &&
+    !APP._organizationPreparing && !APP._organizeRunning && !APP.lastOrganizationReport?.sessionResetRequired &&
+    !APP._stageScrubbing && !APP._timelineScrubbing && !APP.isDrawing && !APP.pendingAnglePoints.length &&
+    !APP.tabs.some(t=>Number.isFinite(t.waveDraftStart)) && !document.querySelector('dialog[open]') &&
+    !dom.workspace.classList.contains('presentation-mode') && !webFullscreen() &&
+    document.visibilityState==='visible';
+}
+
+function holdForWindowReload(worker, token, sources) {
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const finish = ok => {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(ok);
+    };
+    const timer = setTimeout(()=>finish(false),2000);
+    channel.port1.onmessage = ({data}) => finish(data?.token===token && data.count===sources.length);
+    channel.port1.onmessageerror = ()=>finish(false);
+    try {
+      worker.postMessage({type:'HOLD_REVIEW',token,sources},[channel.port2]);
+    } catch { finish(false); }
+  });
+}
+
+function observeMacWindow() {
+  if (!isMacSafari()) return;
+  let previous = macWindowIsFull(window);
+  let timer, generation = 0;
+  const inspect = async () => {
+    if (webFullscreen() || document.visibilityState!=='visible' || reloadingForWindow) return;
+    const full = macWindowIsFull(window);
+    if (full===null || full===previous) return;
+    const baseline = previous;
+    previous = full;
+    const ticket = ++generation;
+    if (baseline===null || !getActiveTab()) return;
+    const queue = importQueue;
+    await queue;
+    if (!canReloadReview() || ticket!==generation) return;
+    const worker = navigator.serviceWorker?.controller;
+    const token = newSessionId();
+    const sources = reviewSources();
+    const held = worker && await holdForWindowReload(worker,token,sources);
+    if (ticket!==generation || !canReloadReview() || queue!==importQueue ||
+        macWindowIsFull(window)!==full || sources.length!==APP.tabs.length ||
+        sources.some((s,i)=>s.file!==APP.tabs[i].file || s.proxy!==APP.tabs[i].proxy)) return;
+    // Never leave a live lesson unless the files and every edit can be restored.
+    if (!held || worker!==navigator.serviceWorker?.controller || !checkpointReview(token)) {
+      showToast('無法確認能接續檢討，已保留目前畫面。',4000);
+      return;
+    }
+    reloadingForWindow = true;
+    location.reload();
+  };
+  const schedule = () => {
+    clearTimeout(timer);
+    timer = setTimeout(inspect,550);
+  };
+  window.addEventListener('resize',schedule);
+  window.visualViewport?.addEventListener('resize',schedule);
+  window.addEventListener('focus',schedule);
+  document.addEventListener('visibilitychange',schedule);
+  document.addEventListener('fullscreenchange',schedule);
+  document.addEventListener('webkitfullscreenchange',schedule);
+}
+
+function reviewSources() {
+  return APP.tabs.map(tab => ({...normalizeFileSource(tab), proxy:tab.proxy}));
+}
+
+function checkpointReview(windowToken = null) {
   const active = getActiveTab();
   if (!active || APP._organizeRunning || APP.lastOrganizationReport?.sessionResetRequired) return;
   if (!active.loading && !active.problem) active.currentTime = dom.video.currentTime;
-  const token = newSessionId();
+  const token = windowToken || newSessionId();
   const checkpoint = {
     token, activeKey: active.key, time: active.currentTime, name: active.fileName,
     sort: APP.sort, batchFPS: APP.batchFPS, keys: APP.tabs.map(tab => tab.key),
     records: APP.tabs.map(serializableTab)
   };
+  if (windowToken) {
+    checkpoint.view = APP.stageView;
+    checkpoint.tool = APP.currentTool;
+    checkpoint.color = APP.currentColor;
+    checkpoint.history = APP.history.map(entry => ({
+      ...entry, id: APP.tabs.findIndex(tab => tab.id === entry.id)
+    }));
+  }
   // The tab stores only metadata. Keep an exact copy of recent edits even if
   // the browser interrupts an IndexedDB write during navigation.
   try {
     sessionStorage.setItem(resumeKey, JSON.stringify(checkpoint));
   } catch {
+    if (windowToken) return false;
     delete checkpoint.records;
     try { sessionStorage.setItem(resumeKey, JSON.stringify(checkpoint)); } catch { return; }
   }
-  const sources = APP.tabs.map(tab => ({...normalizeFileSource(tab), proxy:tab.proxy}));
+  if (windowToken) return true;
+  const sources = reviewSources();
   try {
     navigator.serviceWorker?.controller?.postMessage({type:'HOLD_REVIEW', token, sources});
   } catch { /* Reconnect with the original folder if structured cloning fails. */ }
@@ -5364,6 +5521,20 @@ async function resumeReview() {
       APP.tabs = tabs;
       dom.workspace.classList.remove('hidden');
       await activateTab(active.id);
+      if (saved.view && Number.isFinite(saved.view.scale) && Number.isFinite(saved.view.x) && Number.isFinite(saved.view.y)) {
+        setStageView(stageViewAt(saved.view, saved.view.scale, 0, 0));
+        if (saved.tool && Object.hasOwn(TOOL_LABELS,saved.tool)) setTool(saved.tool);
+        if (saved.color) {
+          APP.currentColor = saved.color;
+          dom.colorPalette.querySelectorAll('.color-swatch').forEach(swatch => {
+            const selected = swatch.dataset.color === saved.color;
+            swatch.classList.toggle('active',selected);
+            swatch.setAttribute('aria-pressed',String(selected));
+          });
+        }
+        APP.history = (saved.history || []).filter(e=>tabs[e.id]).map(e=>({...e,id:tabs[e.id].id}));
+        updateTriageUI();
+      }
       dialog.close();
       forgetResume();
       showToast('已接續上次檢討 · ' + label, 2000);
@@ -5419,4 +5590,5 @@ $('#chooseResumeFolder').onclick = () => $('#resumeFolder').click();
 $('#chooseResumeFiles').onclick = () => $('#resumeFiles').click();
 showBrowserAdvice();
 setupPWA();
+observeMacWindow();
 void resumeReview();
